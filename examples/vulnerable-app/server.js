@@ -12,7 +12,7 @@ const path = require("path");
 
 const app = express();
 app.use(cors());                                     // [VULN-01] CORS aberto
-app.use(express.json());                             // [VULN-02] sem limite de tamanho do body
+app.use(express.json({ limit: "50mb" }));            // [VULN-02] limite de body alto demais (o padrão é 100kb)
 app.use(express.static(path.join(__dirname, "public")));
 
 const JWT_SECRET = "secret123";                      // [VULN-03] segredo fixo e fraco no código

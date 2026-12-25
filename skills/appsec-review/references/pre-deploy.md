@@ -10,7 +10,7 @@ Marque cada linha. Qualquer item Crítico aberto = não subir.
 - [ ] Resposta não devolve hash, tokens nem dados de outros (X2)
 - [ ] Nenhuma consulta com concatenação; sem `exec`/`eval` com input (10)
 - [ ] Sem `dangerouslySetInnerHTML`/`innerHTML` com input não sanitizado (7)
-- [ ] Senhas com argon2id ou bcrypt ≥ 12 (5)
+- [ ] Senhas com argon2id ou bcrypt cost ≥ 10 (5)
 - [ ] JWT com algoritmo fixo, `exp` curto e segredo forte (1b)
 - [ ] Reset de senha com token aleatório, expiração e uso único (17)
 - [ ] Preço/total calculado no servidor; webhook com assinatura verificada (19)
