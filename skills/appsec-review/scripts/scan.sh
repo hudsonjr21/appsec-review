@@ -37,7 +37,13 @@ TMP="$(mktemp 2>/dev/null || echo "/tmp/appsec-scan.$$")"
 trap 'rm -f "$TMP"' EXIT
 
 # caminhos de teste, QA, migrations e seeds: ignorados nas checagens de código (não nas de segredo)
-NOISE='/(test|tests|__tests__|qa|e2e|fixtures|acceptance|migrations|seeds?|cli|scripts)/|\.(test|spec)\.[a-z]+:|:[0-9]+:[[:space:]]*(//|/?\*|#)'
+# ruído: arquivos de teste/migração/scripts (só pelo nome do arquivo) e linhas de comentário
+NOISE_PATH='(^|/)(test|tests|__tests__|qa|e2e|fixtures|acceptance|migrations|seeds?|cli|scripts)/|\.(test|spec)\.[a-z]+$'
+NOISE_COMMENT='^[[:space:]]*(//|/?\*|#)'
+# denoise: lê "arquivo:linha:código" e descarta pelo caminho ou se o código é comentário
+denoise() {
+  awk -v p="$NOISE_PATH" -v c="$NOISE_COMMENT" '{ i = index($0, ":"); f = substr($0, 1, i - 1); r = substr($0, i + 1); j = index(r, ":"); t = substr(r, j + 1); if (f ~ p || t ~ c) next; print }'
+}
 EXDIRS="node_modules .next .nuxt .svelte-kit dist build out coverage .git vendor venv .venv __pycache__ .claude .turbo .vercel target"
 section() { printf "\n%s== %s ==%s\n" "$B" "$1" "$N"; }
 ok()   { printf "  %sok%s  %s\n" "$G" "$N" "$1"; }
@@ -48,25 +54,28 @@ bad()  { printf "  %s!!%s  %s\n" "$R" "$N" "$1"; HIGH=$((HIGH+1)); }
 mask() {
   sed -E -e 's/(sk_live_|sk_test_|rk_live_|sk-proj-|sk-ant-|AKIA|ASIA|AIza|ghp_|github_pat_|xox[abpr]-|SG\.|eyJ)[A-Za-z0-9_./+=-]{4,}/\1****/g' | cut -c1-200
 }
-# nos achados de segredo, mascara também qualquer string longa entre aspas
+# nos achados de segredo, mascara toda string entre aspas (todas, para não desalinhar os pares)
 mask_all() {
-  mask | sed -E -e "s/([\"'])([^\"']{4})[^\"']{4,}([\"'])/\1\2****\3/g" -e 's/(:\/\/[^:\/]+:)[^@]+@/\1****@/g'
+  mask | sed -E -e "s/([\"'])([^\"']{0,4})[^\"']*([\"'])/\1\2****\3/g" -e 's/(:\/\/[^:\/]+:)[^@]+@/\1****@/g'
 }
 
-# search PADRAO [i]  -> imprime ocorrências (arquivo:linha:texto)
+# search PADRAO [i] [md]  -> imprime ocorrências (arquivo:linha:texto)
+#  (md = inclui .md/.mdx, usado nas buscas de segredo)
 search() {
-  local pat="$1" ci="${2:-}"
+  local pat="$1" ci="${2:-}" md="${3:-}"
   if have rg && [ -z "${APPSEC_FORCE_GREP:-}" ]; then
     local args="-n --with-filename --hidden --no-heading --no-messages"
     local d; for d in $EXDIRS; do args="$args -g !$d/"; done
     [ "$ci" = "i" ] && args="$args -i"
+    [ "$md" = "md" ] || args="$args -g !*.md -g !*.mdx"
     # shellcheck disable=SC2086
-    rg $args -g '!.env*' -g '!*.md' -g '!*.mdx' -g '!*.lock' -g '!*-lock.yaml' -g '!*-lock.json' -g '!*.min.js' -g '!*.map' -e "$pat" . 2>/dev/null
+    rg $args -g '!.env*' -g '!*.lock' -g '!*-lock.yaml' -g '!*-lock.json' -g '!*.min.js' -g '!*.map' -e "$pat" . 2>/dev/null
   else
     local ex="" d; for d in $EXDIRS; do ex="$ex --exclude-dir=$d"; done
     local f="-rnIE"; [ "$ci" = "i" ] && f="-rnIiE"
+    [ "$md" = "md" ] || ex="$ex --exclude=*.md --exclude=*.mdx"
     # shellcheck disable=SC2086
-    grep $f $ex --exclude='.env*' --exclude='*.md' --exclude='*.mdx' --exclude='*.lock' --exclude='*-lock.yaml' --exclude='*-lock.json' --exclude='*.min.js' --exclude='*.map' -e "$pat" . 2>/dev/null
+    grep $f $ex --exclude='.env*' --exclude='*.lock' --exclude='*-lock.yaml' --exclude='*-lock.json' --exclude='*.min.js' --exclude='*.map' -e "$pat" . 2>/dev/null
   fi | awk 'length($0) <= 600'   # ignora linhas minificadas/base64 (código gerado)
 }
 
@@ -74,8 +83,8 @@ search() {
 check() {
   local lvl="$1" label="$2" pat="$3" ci="${4:-}" sec="${5:-}"
   local mk=mask; [ "$sec" = "s" ] && mk=mask_all
-  if [ "$sec" = "s" ]; then search "$pat" "$ci" > "$TMP"
-  else search "$pat" "$ci" | grep -vE "$NOISE" > "$TMP"; fi
+  if [ "$sec" = "s" ]; then search "$pat" "$ci" md > "$TMP"
+  else search "$pat" "$ci" | denoise > "$TMP"; fi
   : > /dev/null
   local n; n=$(wc -l < "$TMP" | tr -d ' ')
   if [ "$n" -gt 0 ]; then
@@ -130,7 +139,7 @@ done
 section "2. Segredos no código"
 check high "chaves de API conhecidas" '(sk_live_[0-9A-Za-z]{8,}|rk_live_[0-9A-Za-z]{8,}|sk-proj-[0-9A-Za-z_-]{8,}|sk-ant-[0-9A-Za-z_-]{8,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|ghp_[0-9A-Za-z]{30,}|github_pat_[0-9A-Za-z_]{20,}|xox[abpr]-[0-9A-Za-z-]{10,}|SG\.[0-9A-Za-z_-]{16,}\.[0-9A-Za-z_-]{16,})' '' s
 check high "chave privada" '-----BEGIN ([A-Z]+ )?PRIVATE KEY-----' '' s
-search '(postgres(ql)?|mysql|mongodb(\+srv)?|redis|amqp)://[^:/[:space:]"'"'"']+:[^$@/[:space:]"'"'"'][^@/[:space:]"'"'"']*@' | grep -vE '://[^@]*\$\{|@(localhost|127\.0\.0\.1|postgres|db|database|redis):|/(test|tests|e2e)/|\.github/workflows/' > "$TMP" 2>/dev/null || true
+search '(postgres(ql)?|mysql|mongodb(\+srv)?|redis|amqp)://[^:/[:space:]"'"'"']+:[^@/[:space:]"'"'"']+@' '' md | grep -vE '://[^@]*\$\{|://[^:@]*:\$[A-Z_][A-Z0-9_]*@|@(localhost|127\.0\.0\.1|postgres|db|database|redis):|/(test|tests|e2e)/|\.github/workflows/' > "$TMP" 2>/dev/null || true
 n=$(wc -l < "$TMP" | tr -d ' '); if [ "$n" -gt 0 ]; then bad "string de conexão com senha fixa ($n)"; head -8 "$TMP" | mask_all | sed 's/^/        /'; fi
 check warn "segredo fixo no código (atribuição)" '(password|passwd|secret|api_?key|access_?key|private_?key|client_?secret|jwt_?secret|token)["'"'"']?[[:space:]]*[:=][[:space:]]*["'"'"'][^"'"'"'[:space:]]{8,}["'"'"']' i s
 check high "segredo com prefixo público (vai para o navegador)" '(NEXT_PUBLIC|VITE|REACT_APP|PUBLIC|EXPO_PUBLIC)_[A-Z0-9_]*(SECRET|PRIVATE|SERVICE_ROLE|PASSWORD|TOKEN)'
@@ -147,16 +156,16 @@ done
 section "3. Autenticação, sessão e autorização"
 check high "jwt.decode (não verifica assinatura)" 'jwt\.decode\('
 search 'jwt\.sign\(' | grep -v 'expiresIn' > "$TMP" 2>/dev/null || true
-n=$(wc -l < "$TMP" | tr -d ' '); if [ "$n" -gt 0 ]; then warn "jwt.sign sem expiresIn na mesma linha ($n): confira se o token expira"; head -5 "$TMP" | mask | sed 's/^/        /'; fi
+n=$(wc -l < "$TMP" | tr -d ' '); if [ "$n" -gt 0 ]; then warn "jwt.sign sem expiresIn na mesma linha ($n): confira se o token expira"; head -5 "$TMP" | mask_all | sed 's/^/        /'; fi
 search '(app|router)\.(get|post|put|patch|delete)\([[:space:]]*["'"'"'`][^"'"'"'`]*admin' i | grep -viE 'role|isAdmin|requireAdmin|adminOnly|authorize|permission|can\(' > "$TMP" 2>/dev/null || true
 n=$(wc -l < "$TMP" | tr -d ' '); if [ "$n" -gt 0 ]; then warn "rota de admin sem checagem de papel na mesma linha ($n): confirme no middleware"; head -5 "$TMP" | mask | sed 's/^/        /'; fi
 check warn "jwt.verify: confira se fixa 'algorithms'" 'jwt\.verify\('
 check high "algoritmo 'none' aceito no JWT" 'algorithms?["'"'"']?[[:space:]]*:[[:space:]]*\[?[^]]*["'"'"']none["'"'"']' i
 check warn "md5/sha1: fraco para senha e assinatura (ok para checksum, cache ou exigência de especificação)" '(createHash\(["'"'"'](md5|sha1)["'"'"']\)|[^a-zA-Z_.]md5\(\$|hashlib\.(md5|sha1)\()'
 check warn "bcrypt com custo abaixo do mínimo da OWASP (< 10)" 'bcrypt[a-z]*\.hash(Sync)?\([^,]+,[[:space:]]*[4-9][[:space:]]*\)'
-check warn "body JSON sem limite de tamanho" 'express\.json\(\)|bodyParser\.json\(\)'
+check warn "limite de body muito alto (o padrão do express é 100kb)" 'limit["'"'"']?[[:space:]]*:[[:space:]]*["'"'"']([1-9][0-9]+[[:space:]]*mb|[0-9]+[[:space:]]*gb)' i
 check warn "resposta pode incluir hash/segredos do usuário" '(res\.json|res\.send|Response\.json|NextResponse\.json)\([[:space:]]*(req\.)?user[[:space:]]*\)'
-search_auth_msgs() { search "$1" i | grep -iE '(auth|login|signin|sign-in|session)[^/]*\.[a-z]+:' | grep -vE "$NOISE"; }
+search_auth_msgs() { search "$1" i | grep -iE '(auth|login|signin|sign-in|session)[^/]*\.[a-z]+:' | denoise; }
 search_auth_msgs '(usu[aá]rio|e-?mail|user|account)[^"'"'"'`]{0,15}(n[aã]o (encontrado|cadastrado|existe)|not found|does not exist)|senha (errada|incorreta)|wrong password' > "$TMP" 2>/dev/null || true
 n=$(wc -l < "$TMP" | tr -d ' '); if [ "$n" -gt 0 ]; then warn "mensagem em arquivo de login pode revelar se o usuário existe ($n)"; head -5 "$TMP" | mask | sed 's/^/        /'; fi
 : check warn "mensagem de login revela se o usuário existe" '(usu[aá]rio|e-?mail|user|account)[^"'"'"'`]{0,15}(n[aã]o (encontrado|cadastrado|existe)|not found|does not exist)|senha (errada|incorreta)|wrong password' i
@@ -169,13 +178,13 @@ check warn "preço/valor vindo do cliente" '(\{[^}]*(price|amount|total|valor|pr
 check high "body inteiro gravado no banco (mass assignment)" '(data:[[:space:]]*req\.body|data:[[:space:]]*body[[:space:]]*[,}]|Object\.assign\([^,]+,[[:space:]]*req\.body|\.(create|update|insert)\(req\.body\)|\.\.\.req\.body)'
 
 section "4. Injeção e entrada"
-search '(`[^`]*(SELECT|INSERT|UPDATE|DELETE|WHERE)[^`]*\$\{[[:space:]]*(req|request|body|dto|input)\.|(SELECT|INSERT|UPDATE|DELETE)[^;]*["'"'"'][[:space:]]*\+[[:space:]]*(req|body|input)\.)' i | grep -vE "$NOISE" | grep -vE '(queryRaw|sql)`' > "$TMP" 2>/dev/null || true
+search '(`[^`]*(SELECT|INSERT|UPDATE|DELETE|WHERE)[^`]*\$\{[[:space:]]*(req|request|body|dto|input)\.|(SELECT|INSERT|UPDATE|DELETE)[^;]*["'"'"'][[:space:]]*\+[[:space:]]*(req|request|body|input|params|query|dto)\.)' i | denoise | grep -vE '(queryRaw|sql)`' > "$TMP" 2>/dev/null || true
 n=$(wc -l < "$TMP" | tr -d ' '); if [ "$n" -gt 0 ]; then bad "SQL com dado da requisição interpolado ($n)"; head -8 "$TMP" | mask | sed 's/^/        /'; fi
-search '`[[:space:]]*(SELECT|INSERT|UPDATE|DELETE)[^`]*\$\{' i | grep -vE "$NOISE" | grep -v 'queryRaw`' | grep -viE '\$\{[[:space:]]*(req|request|body|dto|input)\.' > "$TMP" 2>/dev/null || true
+search '`[[:space:]]*(SELECT|INSERT|UPDATE|DELETE)[^`]*\$\{' i | denoise | grep -v 'queryRaw`' | grep -viE '\$\{[[:space:]]*(req|request|body|dto|input)\.' > "$TMP" 2>/dev/null || true
 n=$(wc -l < "$TMP" | tr -d ' '); if [ "$n" -gt 0 ]; then warn "SQL montado com interpolação ($n): confira se cada variável é constante do código"; head -8 "$TMP" | mask | sed 's/^/        /'; fi
 check high "Prisma raw inseguro" '\$(queryRawUnsafe|executeRawUnsafe)\('
 check warn "NoSQL: input direto no filtro" '\.(find|findOne|updateOne|deleteOne)\([[:space:]]*req\.(body|query)'
-check high "execução de comando com interpolação / eval" '((execSync|[^a-zA-Z.]exec)\([^)]*(req\.|\$\{|\+[[:space:]]*[a-zA-Z])|spawn\([^)]*shell:[[:space:]]*true|[^a-zA-Z.]eval\(|new Function\(|vm\.runIn)'
+check high "execução de comando com interpolação / eval" '((execSync|[^a-zA-Z.]exec|(child_process|childProcess|cp)\.exec)\([^)]*(req\.|\$\{|\+[[:space:]]*[a-zA-Z])|spawn\([^)]*shell:[[:space:]]*true|[^a-zA-Z.]eval\(|new Function\(|vm\.runIn)'
 check warn "possível path traversal" '(sendFile|readFile|createReadStream|path\.join)\([^)]*req\.(params|query|body)'
 check warn "XSS: HTML cru" '(dangerouslySetInnerHTML|\.innerHTML[[:space:]]*=|outerHTML[[:space:]]*=|insertAdjacentHTML|document\.write\(|v-html|\{!![[:space:]]|\|[[:space:]]*safe|mark_safe|html_safe)'
 check warn "SSRF: fetch de URL vinda do usuário" '(fetch|axios(\.get|\.post)?|got|request)\([[:space:]]*(req\.(body|query|params)|body\.|params\.|searchParams)'
@@ -186,12 +195,12 @@ check warn "regex dinâmica com input (ReDoS)" 'new RegExp\([^)]*req\.'
 section "5. Configuração"
 check high "CORS aberto ou refletido" '(cors\(\)|origin:[[:space:]]*["'"'"']\*["'"'"']|origin:[[:space:]]*true|Access-Control-Allow-Origin["'"'"']?[[:space:],:]+["'"'"']\*)'
 check high "variáveis de ambiente devolvidas na resposta" '(json|send)\([^)]*process\.env[[:space:]]*[})]'
-search '(err(or)?\.stack|stack:[[:space:]]*err)' | grep -vE "$NOISE" | grep -vE '[Ll]ogger|console\.|span\.|Sentry' > "$TMP" 2>/dev/null || true
+search '(err(or)?\.stack|stack:[[:space:]]*err)' | denoise | grep -vE '[Ll]ogger|console\.|span\.|Sentry' > "$TMP" 2>/dev/null || true
 n=$(wc -l < "$TMP" | tr -d ' '); if [ "$n" -gt 0 ]; then warn "stack trace pode ir na resposta ($n)"; head -6 "$TMP" | mask | sed 's/^/        /'; fi
 check warn "catch vazio (pode falhar aberto)" 'catch[[:space:]]*(\([^)]*\))?[[:space:]]*\{[[:space:]]*\}'
 check warn "debug ligado" '(DEBUG[[:space:]]*=[[:space:]]*True|debug[[:space:]]*:[[:space:]]*true|APP_DEBUG=true|introspection:[[:space:]]*true|app\.run\([^)]*debug[[:space:]]*=[[:space:]]*True)'
 check warn "rotas de teste/debug/seed" '["'"'"'`]/(api/)?(debug|test|seed|dev|phpinfo)["'"'"'`/]'
-WH=$( { search '(@Post|\.post|router\.(post|all)|export (async )?function POST)\([^)]*webhook' i | cut -d: -f1; search 'webhook' i | cut -d: -f1 | grep -iE 'webhook[^/]*\.(ts|js|mjs|py|php)$|/webhooks?/.*route\.(ts|js)$'; } | grep -vE "$NOISE" | sort -u)
+WH=$( { search '(@Post|\.post|(app|router)\.all|export (async )?function POST)\([^)]*webhook' i | cut -d: -f1; search 'webhook' i | cut -d: -f1 | grep -iE 'webhook[^/]*\.(ts|js|mjs|py|php)$|/webhooks?/.*route\.(ts|js)$'; } | grep -vE "$NOISE_PATH" | sort -u)
 for f in $WH; do
   case "$f" in *.md|*.txt) continue;; esac
   grep -qiE '(signature|constructEvent|hmac|timingSafeEqual|x-hub-signature|svix)' "$f" 2>/dev/null || warn "webhook sem verificação de assinatura aparente: $f"

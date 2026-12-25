@@ -32,7 +32,7 @@ Compare o relatório com a lista abaixo e com `../SECURITY-REPORT.example.md`.
 | ID | Falha | OWASP | scan.sh pega? |
 |---|---|---|---|
 | VULN-01 | CORS aberto (`cors()`) | W25 A02 · API8:2023 | sim |
-| VULN-02 | body sem limite | API4:2023 | sim (aviso) |
+| VULN-02 | limite de body alto demais | API4:2023 | sim (aviso) |
 | VULN-03 | segredo JWT fixo e fraco | W25 A04 · A07 | sim |
 | VULN-04 | chave de nuvem no código | W25 A02 | sim |
 | VULN-05 | senha com MD5 sem salt | W25 A04 | sim |
