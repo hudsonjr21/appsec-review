@@ -187,7 +187,7 @@ check high "Prisma raw inseguro" '\$(queryRawUnsafe|executeRawUnsafe)\('
 check warn "NoSQL: input direto no filtro" '\.(find|findOne|updateOne|deleteOne)\([[:space:]]*req\.(body|query)'
 check high "execução de comando com interpolação / eval" '((execSync|[^a-zA-Z.]exec|(child_process|childProcess|cp)\.exec)\([^)]*(req\.|\$\{|\+[[:space:]]*[a-zA-Z])|spawn\([^)]*shell:[[:space:]]*true|[^a-zA-Z.]eval\(|new Function\(|vm\.runIn)'
 check warn "possível path traversal" '(sendFile|readFile|createReadStream|path\.join)\([^)]*req\.(params|query|body)'
-check warn "XSS: HTML cru" '(dangerouslySetInnerHTML|\.innerHTML[[:space:]]*=|outerHTML[[:space:]]*=|insertAdjacentHTML|document\.write\(|v-html|\{!![[:space:]]|\|[[:space:]]*safe|mark_safe|html_safe)'
+check warn "XSS: HTML cru" '(dangerouslySetInnerHTML|\.innerHTML[[:space:]]*=|outerHTML[[:space:]]*=|insertAdjacentHTML|document\.write\(|v-html|\{!![^}]*!!\}|\|[[:space:]]*safe|mark_safe|html_safe)'
 check warn "SSRF: fetch de URL vinda do usuário" '(fetch|axios(\.get|\.post)?|got|request)\([[:space:]]*(req\.(body|query|params)|body\.|params\.|searchParams)'
 check warn "upload: confira limites e tipo" '(multer\(|formidable\(|busboy|request\.formData\(\))'
 check warn "link montado com o header Host (host header injection)" '(req\.headers\.host|req\.get\(["'"'"']host|request\.headers\.get\(["'"'"']host)' i
