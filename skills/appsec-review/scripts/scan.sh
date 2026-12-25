@@ -140,8 +140,13 @@ done
 section "2. Segredos no código"
 check high "chaves de API conhecidas" '(sk_live_[0-9A-Za-z]{8,}|rk_live_[0-9A-Za-z]{8,}|sk-proj-[0-9A-Za-z_-]{8,}|sk-ant-[0-9A-Za-z_-]{8,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|ghp_[0-9A-Za-z]{30,}|github_pat_[0-9A-Za-z_]{20,}|xox[abpr]-[0-9A-Za-z-]{10,}|SG\.[0-9A-Za-z_-]{16,}\.[0-9A-Za-z_-]{16,})' '' s
 check high "chave privada" '-----BEGIN ([A-Z]+ )?PRIVATE KEY-----' '' s
-search '(postgres(ql)?|mysql|mongodb(\+srv)?|redis|amqp)://[^:/[:space:]"'"'"']+:[^@/[:space:]"'"'"']+@' '' md | grep -vE '://[^@]*\$\{|://[^:@]*:\$[A-Z_][A-Z0-9_]*@|@(localhost|127\.0\.0\.1|postgres|db|database|redis):|/(test|tests|e2e)/|\.github/workflows/' > "$TMP" 2>/dev/null || true
+search '(postgres(ql)?|mysql|mongodb(\+srv)?|redis|amqp)://[^:/[:space:]"'"'"']+:[^@/[:space:]"'"'"']+@' '' md | grep -vE '://[^@]*\$\{|://[^:@]*:\$[A-Z_][A-Z0-9_]*@|/(test|tests|e2e)/|\.github/workflows/' > "$TMP.all" 2>/dev/null || true
+# host local ou nome de serviço do Docker (db, postgres...) vira aviso: em contêiner de produção também é real
+grep -vE '@(localhost|127\.0\.0\.1|postgres|db|database|redis|mysql|mongo):' "$TMP.all" > "$TMP" 2>/dev/null || true
 n=$(wc -l < "$TMP" | tr -d ' '); if [ "$n" -gt 0 ]; then bad "string de conexão com senha fixa ($n)"; head -8 "$TMP" | mask_all | sed 's/^/        /'; fi
+grep -E '@(localhost|127\.0\.0\.1|postgres|db|database|redis|mysql|mongo):' "$TMP.all" > "$TMP" 2>/dev/null || true
+n=$(wc -l < "$TMP" | tr -d ' '); if [ "$n" -gt 0 ]; then warn "senha fixa em conexão com host local ou de contêiner ($n): confira se não é a de produção"; head -5 "$TMP" | mask_all | sed 's/^/        /'; fi
+rm -f "$TMP.all"
 check warn "segredo fixo no código (atribuição)" '(password|passwd|secret|api_?key|access_?key|private_?key|client_?secret|jwt_?secret|token)["'"'"']?[[:space:]]*[:=][[:space:]]*["'"'"'][^"'"'"'[:space:]]{8,}["'"'"']' i s
 check high "segredo com prefixo público (vai para o navegador)" '(NEXT_PUBLIC|VITE|REACT_APP|PUBLIC|EXPO_PUBLIC)_[A-Z0-9_]*(SECRET|PRIVATE|SERVICE_ROLE|PASSWORD|TOKEN)'
 check high "service_role do Supabase fora do servidor" 'service_role' i
@@ -262,7 +267,7 @@ if [ "$DO_HISTORY" = 1 ] && [ -d .git ] && have git; then
     # dependências e build versionados por engano só trazem exemplos de documentação
     set -- . ':(exclude,glob)**/node_modules/**' ':(exclude,glob)**/vendor/**' ':(exclude,glob)**/dist/**'
     for c in $(git log --all -G "$HP" --format='%h' -- "$@" 2>/dev/null | head -30); do
-      git show "$c" -- "$@" 2>/dev/null | awk 'length($0) <= 400' | grep -E "^[+-].*$HP" | grep -qvE -- '-----BEGIN [A-Z ]*KEY-----/' && H="$H$(git show -s --format='%h %ad' --date=short "$c")
+      git show "$c" -- "$@" 2>/dev/null | awk 'length($0) <= 400 || /-----BEGIN/' | grep -E "^[+-].*$HP" | grep -qvE -- '-----BEGIN [A-Z ]*KEY-----/' && H="$H$(git show -s --format='%h %ad' --date=short "$c")
 "
     done
     H=$(printf "%s" "$H" | head -10)
