@@ -36,6 +36,8 @@ WARN=0; HIGH=0
 TMP="$(mktemp 2>/dev/null || echo "/tmp/appsec-scan.$$")"
 trap 'rm -f "$TMP"' EXIT
 
+# caminhos de teste, QA, migrations e seeds: ignorados nas checagens de código (não nas de segredo)
+NOISE='/(test|tests|__tests__|qa|e2e|fixtures|acceptance|migrations|seeds?|cli|scripts)/|\.(test|spec)\.[a-z]+:|:[0-9]+:[[:space:]]*(//|/?\*|#)'
 EXDIRS="node_modules .next .nuxt .svelte-kit dist build out coverage .git vendor venv .venv __pycache__ .claude .turbo .vercel target"
 section() { printf "\n%s== %s ==%s\n" "$B" "$1" "$N"; }
 ok()   { printf "  %sok%s  %s\n" "$G" "$N" "$1"; }
@@ -59,12 +61,12 @@ search() {
     local d; for d in $EXDIRS; do args="$args -g !$d/"; done
     [ "$ci" = "i" ] && args="$args -i"
     # shellcheck disable=SC2086
-    rg $args -g '!.env*' -g '!*.md' -g '!*.mdx' -g '!*.lock' -g '!package-lock.json' -g '!*.min.js' -g '!*.map' -e "$pat" . 2>/dev/null
+    rg $args -g '!.env*' -g '!*.md' -g '!*.mdx' -g '!*.lock' -g '!*-lock.yaml' -g '!*-lock.json' -g '!*.min.js' -g '!*.map' -e "$pat" . 2>/dev/null
   else
     local ex="" d; for d in $EXDIRS; do ex="$ex --exclude-dir=$d"; done
     local f="-rnIE"; [ "$ci" = "i" ] && f="-rnIiE"
     # shellcheck disable=SC2086
-    grep $f $ex --exclude='.env*' --exclude='*.md' --exclude='*.mdx' --exclude='*.lock' --exclude='package-lock.json' --exclude='*.min.js' --exclude='*.map' -e "$pat" . 2>/dev/null
+    grep $f $ex --exclude='.env*' --exclude='*.md' --exclude='*.mdx' --exclude='*.lock' --exclude='*-lock.yaml' --exclude='*-lock.json' --exclude='*.min.js' --exclude='*.map' -e "$pat" . 2>/dev/null
   fi | awk 'length($0) <= 600'   # ignora linhas minificadas/base64 (código gerado)
 }
 
@@ -72,7 +74,9 @@ search() {
 check() {
   local lvl="$1" label="$2" pat="$3" ci="${4:-}" sec="${5:-}"
   local mk=mask; [ "$sec" = "s" ] && mk=mask_all
-  search "$pat" "$ci" > "$TMP"
+  if [ "$sec" = "s" ]; then search "$pat" "$ci" > "$TMP"
+  else search "$pat" "$ci" | grep -vE "$NOISE" > "$TMP"; fi
+  : > /dev/null
   local n; n=$(wc -l < "$TMP" | tr -d ' ')
   if [ "$n" -gt 0 ]; then
     if [ "$lvl" = "high" ]; then bad "$label ($n)"; else warn "$label ($n)"; fi
@@ -126,7 +130,8 @@ done
 section "2. Segredos no código"
 check high "chaves de API conhecidas" '(sk_live_[0-9A-Za-z]{8,}|rk_live_[0-9A-Za-z]{8,}|sk-proj-[0-9A-Za-z_-]{8,}|sk-ant-[0-9A-Za-z_-]{8,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|ghp_[0-9A-Za-z]{30,}|github_pat_[0-9A-Za-z_]{20,}|xox[abpr]-[0-9A-Za-z-]{10,}|SG\.[0-9A-Za-z_-]{16,}\.[0-9A-Za-z_-]{16,})' '' s
 check high "chave privada" '-----BEGIN ([A-Z]+ )?PRIVATE KEY-----' '' s
-check high "string de conexão com senha" '(postgres(ql)?|mysql|mongodb(\+srv)?|redis|amqp)://[^:/[:space:]"'"'"']+:[^@/[:space:]"'"'"']+@' '' s
+search '(postgres(ql)?|mysql|mongodb(\+srv)?|redis|amqp)://[^:/[:space:]"'"'"']+:[^$@/[:space:]"'"'"'][^@/[:space:]"'"'"']*@' | grep -vE '://[^@]*\$\{|@(localhost|127\.0\.0\.1|postgres|db|database|redis):|/(test|tests|e2e)/|\.github/workflows/' > "$TMP" 2>/dev/null || true
+n=$(wc -l < "$TMP" | tr -d ' '); if [ "$n" -gt 0 ]; then bad "string de conexão com senha fixa ($n)"; head -8 "$TMP" | mask_all | sed 's/^/        /'; fi
 check warn "segredo fixo no código (atribuição)" '(password|passwd|secret|api_?key|access_?key|private_?key|client_?secret|jwt_?secret|token)["'"'"']?[[:space:]]*[:=][[:space:]]*["'"'"'][^"'"'"'[:space:]]{8,}["'"'"']' i s
 check high "segredo com prefixo público (vai para o navegador)" '(NEXT_PUBLIC|VITE|REACT_APP|PUBLIC|EXPO_PUBLIC)_[A-Z0-9_]*(SECRET|PRIVATE|SERVICE_ROLE|PASSWORD|TOKEN)'
 check high "service_role do Supabase fora do servidor" 'service_role' i
@@ -147,11 +152,14 @@ search '(app|router)\.(get|post|put|patch|delete)\([[:space:]]*["'"'"'`][^"'"'"'
 n=$(wc -l < "$TMP" | tr -d ' '); if [ "$n" -gt 0 ]; then warn "rota de admin sem checagem de papel na mesma linha ($n): confirme no middleware"; head -5 "$TMP" | mask | sed 's/^/        /'; fi
 check warn "jwt.verify: confira se fixa 'algorithms'" 'jwt\.verify\('
 check high "algoritmo 'none' aceito no JWT" 'algorithms?["'"'"']?[[:space:]]*:[[:space:]]*\[?[^]]*["'"'"']none["'"'"']' i
-check high "hash fraco (md5/sha1)" '(createHash\(["'"'"'](md5|sha1)["'"'"']\)|[^a-zA-Z_.]md5\(\$|hashlib\.(md5|sha1)\()'
-check warn "bcrypt com custo baixo (< 12)" 'bcrypt[a-z]*\.hash(Sync)?\([^,]+,[[:space:]]*([4-9]|1[01])[[:space:]]*\)'
+check warn "md5/sha1: fraco para senha e assinatura (ok para checksum, cache ou exigência de especificação)" '(createHash\(["'"'"'](md5|sha1)["'"'"']\)|[^a-zA-Z_.]md5\(\$|hashlib\.(md5|sha1)\()'
+check warn "bcrypt com custo abaixo do mínimo da OWASP (< 10)" 'bcrypt[a-z]*\.hash(Sync)?\([^,]+,[[:space:]]*[4-9][[:space:]]*\)'
 check warn "body JSON sem limite de tamanho" 'express\.json\(\)|bodyParser\.json\(\)'
 check warn "resposta pode incluir hash/segredos do usuário" '(res\.json|res\.send|Response\.json|NextResponse\.json)\([[:space:]]*(req\.)?user[[:space:]]*\)'
-check warn "mensagem de login revela se o usuário existe" '(usu[aá]rio|e-?mail|user|account)[^"'"'"'`]{0,15}(n[aã]o (encontrado|cadastrado|existe)|not found|does not exist)|senha (errada|incorreta)|wrong password' i
+search_auth_msgs() { search "$1" i | grep -iE '(auth|login|signin|sign-in|session)[^/]*\.[a-z]+:' | grep -vE "$NOISE"; }
+search_auth_msgs '(usu[aá]rio|e-?mail|user|account)[^"'"'"'`]{0,15}(n[aã]o (encontrado|cadastrado|existe)|not found|does not exist)|senha (errada|incorreta)|wrong password' > "$TMP" 2>/dev/null || true
+n=$(wc -l < "$TMP" | tr -d ' '); if [ "$n" -gt 0 ]; then warn "mensagem em arquivo de login pode revelar se o usuário existe ($n)"; head -5 "$TMP" | mask | sed 's/^/        /'; fi
+: check warn "mensagem de login revela se o usuário existe" '(usu[aá]rio|e-?mail|user|account)[^"'"'"'`]{0,15}(n[aã]o (encontrado|cadastrado|existe)|not found|does not exist)|senha (errada|incorreta)|wrong password' i
 check warn "token em localStorage" 'localStorage\.setItem\([^)]*(token|jwt|session)' i
 check warn "cookies: confira httpOnly/secure/sameSite" '(res\.cookie\(|cookies\(\)\.set\(|setCookie\()'
 check warn "Math.random em contexto de token/código" 'Math\.random\(\).*(token|code|codigo|reset|otp|senha|password)' i
@@ -161,13 +169,15 @@ check warn "preço/valor vindo do cliente" '(\{[^}]*(price|amount|total|valor|pr
 check high "body inteiro gravado no banco (mass assignment)" '(data:[[:space:]]*req\.body|data:[[:space:]]*body[[:space:]]*[,}]|Object\.assign\([^,]+,[[:space:]]*req\.body|\.(create|update|insert)\(req\.body\)|\.\.\.req\.body)'
 
 section "4. Injeção e entrada"
-check high "SQL com template/concatenação" '((query|execute|raw)\([[:space:]]*`[^`]*\$\{|(SELECT|INSERT|UPDATE|DELETE)[^;]*["'"'"'][[:space:]]*\+[[:space:]]*(req|params|body|query|input))'
-check high "SQL em template string com interpolação" '`[[:space:]]*(SELECT|INSERT|UPDATE|DELETE)[^`]*\$\{' i
+search '(`[^`]*(SELECT|INSERT|UPDATE|DELETE|WHERE)[^`]*\$\{[[:space:]]*(req|request|body|dto|input)\.|(SELECT|INSERT|UPDATE|DELETE)[^;]*["'"'"'][[:space:]]*\+[[:space:]]*(req|body|input)\.)' i | grep -vE "$NOISE" | grep -vE '(queryRaw|sql)`' > "$TMP" 2>/dev/null || true
+n=$(wc -l < "$TMP" | tr -d ' '); if [ "$n" -gt 0 ]; then bad "SQL com dado da requisição interpolado ($n)"; head -8 "$TMP" | mask | sed 's/^/        /'; fi
+search '`[[:space:]]*(SELECT|INSERT|UPDATE|DELETE)[^`]*\$\{' i | grep -vE "$NOISE" | grep -v 'queryRaw`' | grep -viE '\$\{[[:space:]]*(req|request|body|dto|input)\.' > "$TMP" 2>/dev/null || true
+n=$(wc -l < "$TMP" | tr -d ' '); if [ "$n" -gt 0 ]; then warn "SQL montado com interpolação ($n): confira se cada variável é constante do código"; head -8 "$TMP" | mask | sed 's/^/        /'; fi
 check high "Prisma raw inseguro" '\$(queryRawUnsafe|executeRawUnsafe)\('
 check warn "NoSQL: input direto no filtro" '\.(find|findOne|updateOne|deleteOne)\([[:space:]]*req\.(body|query)'
-check high "execução de comando / eval" '(child_process|execSync\(|[^a-zA-Z]exec\([^)]*(req\.|\$\{)|eval\(|new Function\(|vm\.runIn)'
+check high "execução de comando com interpolação / eval" '((execSync|[^a-zA-Z.]exec)\([^)]*(req\.|\$\{|\+[[:space:]]*[a-zA-Z])|spawn\([^)]*shell:[[:space:]]*true|[^a-zA-Z.]eval\(|new Function\(|vm\.runIn)'
 check warn "possível path traversal" '(sendFile|readFile|createReadStream|path\.join)\([^)]*req\.(params|query|body)'
-check warn "XSS: HTML cru" '(dangerouslySetInnerHTML|\.innerHTML[[:space:]]*=|outerHTML[[:space:]]*=|insertAdjacentHTML|document\.write\(|v-html|\{!!|\|[[:space:]]*safe|mark_safe|html_safe)'
+check warn "XSS: HTML cru" '(dangerouslySetInnerHTML|\.innerHTML[[:space:]]*=|outerHTML[[:space:]]*=|insertAdjacentHTML|document\.write\(|v-html|\{!![[:space:]]|\|[[:space:]]*safe|mark_safe|html_safe)'
 check warn "SSRF: fetch de URL vinda do usuário" '(fetch|axios(\.get|\.post)?|got|request)\([[:space:]]*(req\.(body|query|params)|body\.|params\.|searchParams)'
 check warn "upload: confira limites e tipo" '(multer\(|formidable\(|busboy|request\.formData\(\))'
 check warn "link montado com o header Host (host header injection)" '(req\.headers\.host|req\.get\(["'"'"']host|request\.headers\.get\(["'"'"']host)' i
@@ -176,11 +186,12 @@ check warn "regex dinâmica com input (ReDoS)" 'new RegExp\([^)]*req\.'
 section "5. Configuração"
 check high "CORS aberto ou refletido" '(cors\(\)|origin:[[:space:]]*["'"'"']\*["'"'"']|origin:[[:space:]]*true|Access-Control-Allow-Origin["'"'"']?[[:space:],:]+["'"'"']\*)'
 check high "variáveis de ambiente devolvidas na resposta" '(json|send)\([^)]*process\.env[[:space:]]*[})]'
-check warn "stack trace na resposta" '(err(or)?\.stack|stack:[[:space:]]*err)'
+search '(err(or)?\.stack|stack:[[:space:]]*err)' | grep -vE "$NOISE" | grep -vE '[Ll]ogger|console\.|span\.|Sentry' > "$TMP" 2>/dev/null || true
+n=$(wc -l < "$TMP" | tr -d ' '); if [ "$n" -gt 0 ]; then warn "stack trace pode ir na resposta ($n)"; head -6 "$TMP" | mask | sed 's/^/        /'; fi
 check warn "catch vazio (pode falhar aberto)" 'catch[[:space:]]*(\([^)]*\))?[[:space:]]*\{[[:space:]]*\}'
 check warn "debug ligado" '(DEBUG[[:space:]]*=[[:space:]]*True|debug[[:space:]]*:[[:space:]]*true|APP_DEBUG=true|introspection:[[:space:]]*true|app\.run\([^)]*debug[[:space:]]*=[[:space:]]*True)'
 check warn "rotas de teste/debug/seed" '["'"'"'`]/(api/)?(debug|test|seed|dev|phpinfo)["'"'"'`/]'
-WH=$(search 'webhook' i | cut -d: -f1 | sort -u)
+WH=$( { search '(@Post|\.post|router\.(post|all)|export (async )?function POST)\([^)]*webhook' i | cut -d: -f1; search 'webhook' i | cut -d: -f1 | grep -iE 'webhook[^/]*\.(ts|js|mjs|py|php)$|/webhooks?/.*route\.(ts|js)$'; } | grep -vE "$NOISE" | sort -u)
 for f in $WH; do
   case "$f" in *.md|*.txt) continue;; esac
   grep -qiE '(signature|constructEvent|hmac|timingSafeEqual|x-hub-signature|svix)' "$f" 2>/dev/null || warn "webhook sem verificação de assinatura aparente: $f"
@@ -236,7 +247,13 @@ if [ "$DO_HISTORY" = 1 ] && [ -d .git ] && have git; then
     gitleaks detect --source . --redact --no-banner 2>&1 | tail -6 | sed 's/^/        /'
   else
     echo "        gitleaks não instalado; busca simplificada no histórico:"
-    H=$(git log -p --all -G '(sk_live_|sk-proj-|sk-ant-|AKIA[0-9A-Z]{16}|PRIVATE KEY|service_role|ghp_[0-9A-Za-z]{20})' --format='%h %ad' --date=short 2>/dev/null | grep -E '^[0-9a-f]{7,} [0-9]{4}-' | head -10)
+    HP='(sk_live_[0-9A-Za-z]{10,}|sk-proj-[0-9A-Za-z_-]{20,}|sk-ant-[0-9A-Za-z_-]{20,}|AKIA[0-9A-Z]{16}|^[[:space:]"'"'"']*-----BEGIN ([A-Z]+ )?PRIVATE KEY-----|ghp_[0-9A-Za-z]{30,})'
+    H=""
+    for c in $(git log --all -G "$HP" --format='%h' 2>/dev/null | head -30); do
+      git show "$c" 2>/dev/null | awk 'length($0) <= 400' | grep -qE "^[+-].*$HP|^[+-][[:space:]\"']*-----BEGIN" && H="$H$(git show -s --format='%h %ad' --date=short "$c")
+"
+    done
+    H=$(printf "%s" "$H" | head -10)
     if [ -n "$H" ]; then bad "commits que adicionaram/removeram possíveis segredos:"; echo "$H" | sed 's/^/        /'; else ok "nada encontrado pela busca simplificada"; fi
     E=$(git log --all --diff-filter=A --name-only --format='' 2>/dev/null | grep -E '(^|/)\.env($|\.)' | grep -vE '\.(example|sample|template)$' | sort -u)
     [ -n "$E" ] && { bad ".env que já foi commitado alguma vez:"; echo "$E" | sed 's/^/        /'; }

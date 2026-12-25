@@ -60,16 +60,16 @@ Os números 1 a 27 seguem um checklist de pré-lançamento muito usado para apps
 
 ### 5. Hash nas senhas
 - **Risco:** vazamento do banco vira vazamento de senhas. W21 A02 · W25 A04.
-- **Detectar:** `rg -n "createHash\(['\"](md5|sha1|sha256)"`, colunas `password` sem hash, `bcrypt.hash(.*, *([0-9]|10|11))`.
+- **Detectar:** `rg -n "createHash\(['\"](md5|sha1|sha256)"`, colunas `password` sem hash, `bcrypt.hash(.*, *[4-9])` (custo abaixo de 10).
 - **Provar:** veja como a senha é salva no cadastro. Texto puro ou hash rápido sem salt: Crítico.
-- **Corrigir:** argon2id (preferido) ou bcrypt com cost ≥ 12. Nunca crie seu próprio esquema.
+- **Corrigir:** argon2id (preferido) ou bcrypt com cost ≥ 10, o mínimo da OWASP (12 se o servidor aguentar o tempo de login). Nunca crie seu próprio esquema.
   ```ts
   import argon2 from "argon2";
   const hash = await argon2.hash(senha, { type: argon2.argon2id });
   const ok = await argon2.verify(hash, tentativa);
   ```
   Migração: re-hash no próximo login bem-sucedido.
-- **Verificar:** registro novo no banco começa com `$argon2id$` ou `$2b$12$`.
+- **Verificar:** registro novo no banco começa com `$argon2id$` ou `$2b$10$` (ou mais).
 
 ### 15. Cookies de sessão protegidos
 - **Risco:** roubo de sessão por XSS ou rede. W25 A07.

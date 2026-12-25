@@ -9,7 +9,10 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e
 ### Alterado
 - `scan.sh`: `npm audit --package-lock-only` (não precisa de `node_modules`).
 - `scan.sh`: ignora arquivos Markdown, que citam padrões de exemplo e geravam falso positivo.
-- App de exemplo: tabela atualizada, o `scan.sh` agora aponta as 27 falhas.
+- App de exemplo: tabela atualizada, o `scan.sh` agora aponta 26 das 27 falhas.
+- Menos falso positivo, medido em 24 projetos reais (alertas fortes caíram de 66 para 3, e os 2 reais continuaram): ignora testes, QA, migrations, seeds, scripts e comentários nas checagens de código; ignora lockfiles; strings de conexão com variável `${...}` ou host local; `$queryRaw` com template (já parametrizado); `exec` só com interpolação; stack trace só fora de logger; mensagem de login só em arquivos de autenticação; webhook só em rotas de webhook; histórico do Git só com linhas curtas e chave no formato real.
+- bcrypt: aviso só abaixo de custo 10, que é o mínimo da OWASP; textos ajustados.
+- md5/sha1 viram aviso (são exigidos em alguns padrões, como o QR Code da NFC-e).
 
 ## [1.0.0] - 2026-12-24
 ### Adicionado

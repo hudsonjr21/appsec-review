@@ -35,7 +35,7 @@ Referências: OWASP Top 10 2021/2025 (W) · OWASP API Security Top 10 2019/2023 
 **A. Autenticação e sessão** (W A07 · API2)
 1. Auth no servidor em toda rota sensível (não só no front, não só no matcher do middleware); lib madura; MFA para admin; mensagens genéricas.
 1b. JWT: `verify` com algoritmo fixo, `exp` curto, segredo ≥ 32 bytes do ambiente, refresh rotativo em cookie httpOnly, revogação; nunca `decode` para autorizar; nunca `alg: none`.
-5. Senhas com argon2id ou bcrypt cost ≥ 12.
+5. Senhas com argon2id ou bcrypt cost ≥ 10 (mínimo da OWASP; 12 se o servidor aguentar).
 15. Cookies `HttpOnly; Secure; SameSite`; `trust proxy` atrás de proxy; regenerar sessão no login.
 16. CSRF: `SameSite` + token ou checagem de `Origin` nas rotas com cookie que mudam estado; nada de GET que muda estado.
 17. Reset de senha: 32 bytes aleatórios, salvo como hash, expira em ≤ 60 min, uso único, invalida sessões, resposta igual para qualquer e-mail, URL base fixa (não o header `Host`).

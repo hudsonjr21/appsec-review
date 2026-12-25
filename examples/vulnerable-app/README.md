@@ -38,7 +38,7 @@ Compare o relatório com a lista abaixo e com `../SECURITY-REPORT.example.md`.
 | VULN-05 | senha com MD5 sem salt | W25 A04 | sim |
 | VULN-06 | `jwt.decode` em vez de `verify` | W25 A07 · API2:2023 | sim |
 | VULN-07 | login sem rate limit | API4:2023 · API2 | sim (aviso) |
-| VULN-08 | mensagem revela se e-mail existe | W25 A07 | sim (aviso) |
+| VULN-08 | mensagem revela se e-mail existe | W25 A07 | revisão manual |
 | VULN-09 | token sem expiração | API2:2023 | sim (aviso) |
 | VULN-10 | cookie sem flags | W25 A07 | sim (aviso) |
 | VULN-11 | `/api/me` devolve hash da senha | API3:2023 | sim (aviso) |
@@ -59,4 +59,4 @@ Compare o relatório com a lista abaixo e com `../SECURITY-REPORT.example.md`.
 | VULN-26 | XSS com `innerHTML` | W25 A05 | sim (aviso) |
 | VULN-27 | token em `localStorage` | W25 A07 | sim (aviso) |
 
-Desde a versão 1.1.0 o `scan.sh` dá alguma pista para as 27. Pistas não são achados: o agente ainda precisa ler o fluxo para confirmar cada uma e descartar falsos positivos.
+Desde a versão 1.1.0 o `scan.sh` dá pista para 26 das 27 (a mensagem de login só é checada em arquivos de autenticação, para não gerar ruído). Pistas não são achados: o agente ainda precisa ler o fluxo para confirmar cada uma e descartar falsos positivos.
