@@ -59,12 +59,12 @@ search() {
     local d; for d in $EXDIRS; do args="$args -g !$d/"; done
     [ "$ci" = "i" ] && args="$args -i"
     # shellcheck disable=SC2086
-    rg $args -g '!.env*' -g '!*.lock' -g '!package-lock.json' -g '!*.min.js' -g '!*.map' -e "$pat" . 2>/dev/null
+    rg $args -g '!.env*' -g '!*.md' -g '!*.mdx' -g '!*.lock' -g '!package-lock.json' -g '!*.min.js' -g '!*.map' -e "$pat" . 2>/dev/null
   else
     local ex="" d; for d in $EXDIRS; do ex="$ex --exclude-dir=$d"; done
     local f="-rnIE"; [ "$ci" = "i" ] && f="-rnIiE"
     # shellcheck disable=SC2086
-    grep $f $ex --exclude='.env*' --exclude='*.lock' --exclude='package-lock.json' --exclude='*.min.js' --exclude='*.map' -e "$pat" . 2>/dev/null
+    grep $f $ex --exclude='.env*' --exclude='*.md' --exclude='*.mdx' --exclude='*.lock' --exclude='package-lock.json' --exclude='*.min.js' --exclude='*.map' -e "$pat" . 2>/dev/null
   fi | awk 'length($0) <= 600'   # ignora linhas minificadas/base64 (código gerado)
 }
 
@@ -141,10 +141,17 @@ done
 
 section "3. Autenticação, sessão e autorização"
 check high "jwt.decode (não verifica assinatura)" 'jwt\.decode\('
+search 'jwt\.sign\(' | grep -v 'expiresIn' > "$TMP" 2>/dev/null || true
+n=$(wc -l < "$TMP" | tr -d ' '); if [ "$n" -gt 0 ]; then warn "jwt.sign sem expiresIn na mesma linha ($n): confira se o token expira"; head -5 "$TMP" | mask | sed 's/^/        /'; fi
+search '(app|router)\.(get|post|put|patch|delete)\([[:space:]]*["'"'"'`][^"'"'"'`]*admin' i | grep -viE 'role|isAdmin|requireAdmin|adminOnly|authorize|permission|can\(' > "$TMP" 2>/dev/null || true
+n=$(wc -l < "$TMP" | tr -d ' '); if [ "$n" -gt 0 ]; then warn "rota de admin sem checagem de papel na mesma linha ($n): confirme no middleware"; head -5 "$TMP" | mask | sed 's/^/        /'; fi
 check warn "jwt.verify: confira se fixa 'algorithms'" 'jwt\.verify\('
 check high "algoritmo 'none' aceito no JWT" 'algorithms?["'"'"']?[[:space:]]*:[[:space:]]*\[?[^]]*["'"'"']none["'"'"']' i
 check high "hash fraco (md5/sha1)" '(createHash\(["'"'"'](md5|sha1)["'"'"']\)|[^a-zA-Z_.]md5\(\$|hashlib\.(md5|sha1)\()'
 check warn "bcrypt com custo baixo (< 12)" 'bcrypt[a-z]*\.hash(Sync)?\([^,]+,[[:space:]]*([4-9]|1[01])[[:space:]]*\)'
+check warn "body JSON sem limite de tamanho" 'express\.json\(\)|bodyParser\.json\(\)'
+check warn "resposta pode incluir hash/segredos do usuário" '(res\.json|res\.send|Response\.json|NextResponse\.json)\([[:space:]]*(req\.)?user[[:space:]]*\)'
+check warn "mensagem de login revela se o usuário existe" '(usu[aá]rio|e-?mail|user|account)[^"'"'"'`]{0,15}(n[aã]o (encontrado|cadastrado|existe)|not found|does not exist)|senha (errada|incorreta)|wrong password' i
 check warn "token em localStorage" 'localStorage\.setItem\([^)]*(token|jwt|session)' i
 check warn "cookies: confira httpOnly/secure/sameSite" '(res\.cookie\(|cookies\(\)\.set\(|setCookie\()'
 check warn "Math.random em contexto de token/código" 'Math\.random\(\).*(token|code|codigo|reset|otp|senha|password)' i
@@ -207,9 +214,11 @@ if [ "$DO_DEPS" = 1 ]; then
   section "6. Dependências"
   if has_file package.json; then
     if has_file package-lock.json || has_file pnpm-lock.yaml || has_file yarn.lock || has_file bun.lockb; then ok "lockfile presente"; else warn "sem lockfile (builds não reproduzíveis)"; fi
+    NV=$(grep -oE '"next"[[:space:]]*:[[:space:]]*"[^"]+"' package.json | head -1 | sed -E 's/.*"([^"]+)"$/\1/')
+    [ -n "$NV" ] && warn "next $NV: confira os avisos de segurança do Next.js para essa versão (ex.: CVE-2025-29927, bypass de middleware, corrigido em 15.2.3/14.2.25/13.5.9/12.3.5)"
     if grep -qE '"(pre|post)install"' package.json; then warn "package.json tem script pre/postinstall: confira o que faz"; fi
     if has_file package-lock.json && have npm; then
-      npm audit --omit=dev 2>/dev/null | tail -8 | sed 's/^/        /'
+      npm audit --omit=dev --package-lock-only 2>/dev/null | tail -8 | sed 's/^/        /'
     elif has_file pnpm-lock.yaml && have pnpm; then
       pnpm audit --prod 2>/dev/null | tail -8 | sed 's/^/        /'
     else
