@@ -179,13 +179,13 @@ check warn "preço/valor vindo do cliente" '(\{[^}]*(price|amount|total|valor|pr
 check high "body inteiro gravado no banco (mass assignment)" '(data:[[:space:]]*req\.body|data:[[:space:]]*body[[:space:]]*[,}]|Object\.assign\([^,]+,[[:space:]]*req\.body|\.(create|update|insert)\(req\.body\)|\.\.\.req\.body)'
 
 section "4. Injeção e entrada"
-search '(`[^`]*(SELECT|INSERT|UPDATE|DELETE|WHERE)[^`]*\$\{[[:space:]]*(req|request|body|dto|input)\.|(SELECT|INSERT|UPDATE|DELETE)[^;]*["'"'"'][[:space:]]*\+[[:space:]]*(req|request|body|input|params|query|dto)\.)' i | denoise | grep -vE '(queryRaw|sql)`' > "$TMP" 2>/dev/null || true
+search '(`[^`]*(SELECT|INSERT|UPDATE|DELETE|WHERE)[^`]*\$\{[[:space:]]*(req|request|body|dto|input)\.|(SELECT|INSERT|UPDATE|DELETE)[^;]*["'"'"'][[:space:]]*\+[[:space:]]*(req|request|body|input|params|query|dto)([.)[:space:]]|$))' i | denoise | grep -vE '(queryRaw|sql)`' > "$TMP" 2>/dev/null || true
 n=$(wc -l < "$TMP" | tr -d ' '); if [ "$n" -gt 0 ]; then bad "SQL com dado da requisição interpolado ($n)"; head -8 "$TMP" | mask | sed 's/^/        /'; fi
 search '`[[:space:]]*(SELECT|INSERT|UPDATE|DELETE)[^`]*\$\{' i | denoise | grep -v 'queryRaw`' | grep -viE '\$\{[[:space:]]*(req|request|body|dto|input)\.' > "$TMP" 2>/dev/null || true
 n=$(wc -l < "$TMP" | tr -d ' '); if [ "$n" -gt 0 ]; then warn "SQL montado com interpolação ($n): confira se cada variável é constante do código"; head -8 "$TMP" | mask | sed 's/^/        /'; fi
 check high "Prisma raw inseguro" '\$(queryRawUnsafe|executeRawUnsafe)\('
 check warn "NoSQL: input direto no filtro" '\.(find|findOne|updateOne|deleteOne)\([[:space:]]*req\.(body|query)'
-check high "execução de comando com interpolação / eval" '((execSync|[^a-zA-Z.]exec|(child_process|childProcess|cp)\.exec)\([^)]*(req\.|\$\{|\+[[:space:]]*[a-zA-Z])|spawn\([^)]*shell:[[:space:]]*true|[^a-zA-Z.]eval\(|new Function\(|vm\.runIn)'
+check high "execução de comando com interpolação / eval" '((execSync|(^|[^a-zA-Z.])exec|(child_process|childProcess|cp)\.exec)\([^)]*(req\.|\$\{|\+[[:space:]]*[a-zA-Z])|spawn\([^)]*shell:[[:space:]]*true|(^|[^a-zA-Z.])eval\(|new Function\(|vm\.runIn)'
 check warn "possível path traversal" '(sendFile|readFile|createReadStream|path\.join)\([^)]*req\.(params|query|body)'
 check warn "XSS: HTML cru" '(dangerouslySetInnerHTML|\.innerHTML[[:space:]]*=|outerHTML[[:space:]]*=|insertAdjacentHTML|document\.write\(|v-html|\{!![^}]*!!\}|\|[[:space:]]*safe|mark_safe|html_safe)'
 check warn "SSRF: fetch de URL vinda do usuário" '(fetch|axios(\.get|\.post)?|got|request)\([[:space:]]*(req\.(body|query|params)|body\.|params\.|searchParams)'
@@ -201,7 +201,7 @@ n=$(wc -l < "$TMP" | tr -d ' '); if [ "$n" -gt 0 ]; then warn "stack trace pode 
 check warn "catch vazio (pode falhar aberto)" 'catch[[:space:]]*(\([^)]*\))?[[:space:]]*\{[[:space:]]*\}'
 check warn "debug ligado" '(DEBUG[[:space:]]*=[[:space:]]*True|debug[[:space:]]*:[[:space:]]*true|APP_DEBUG=true|introspection:[[:space:]]*true|app\.run\([^)]*debug[[:space:]]*=[[:space:]]*True)'
 check warn "rotas de teste/debug/seed" '["'"'"'`]/(api/)?(debug|test|seed|dev|phpinfo)["'"'"'`/]'
-WH=$( { search '(@Post|\.post|(app|router)\.all|export (async )?function POST)\([^)]*webhook' i | cut -d: -f1; search 'webhook' i | cut -d: -f1 | grep -iE 'webhook[^/]*\.(ts|js|mjs|py|php)$|/webhooks?/.*route\.(ts|js)$'; } | grep -vE "$NOISE_PATH" | sort -u)
+WH=$( { search '(@Post|@[A-Za-z_]+\.route|\.post|(app|router)\.all|export (async )?function POST)\([^)]*webhook' i | cut -d: -f1; search 'webhook' i | cut -d: -f1 | grep -iE 'webhook[^/]*\.(ts|js|mjs|py|php)$|/webhooks?/.*route\.(ts|js)$'; } | grep -vE "$NOISE_PATH" | sort -u)
 for f in $WH; do
   case "$f" in *.md|*.txt) continue;; esac
   grep -qiE '(signature|constructEvent|hmac|timingSafeEqual|x-hub-signature|svix)' "$f" 2>/dev/null || warn "webhook sem verificação de assinatura aparente: $f"
