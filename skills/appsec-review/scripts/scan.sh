@@ -42,7 +42,8 @@ NOISE_PATH='(^|/)(test|tests|__tests__|qa|e2e|fixtures|acceptance|migrations|see
 NOISE_COMMENT='^[[:space:]]*(//|/?\*|#)'
 # denoise: lê "arquivo:linha:código" e descarta pelo caminho ou se o código é comentário
 denoise() {
-  awk -v p="$NOISE_PATH" -v c="$NOISE_COMMENT" '{ i = index($0, ":"); f = substr($0, 1, i - 1); r = substr($0, i + 1); j = index(r, ":"); t = substr(r, j + 1); if (f ~ p || t ~ c) next; print }'
+  # via ENVIRON: "awk -v" reinterpreta as barras (no gawk, \\* vira * e o filtro casa tudo)
+  NP="$NOISE_PATH" NC="$NOISE_COMMENT" awk 'BEGIN { p = ENVIRON["NP"]; c = ENVIRON["NC"] } { i = index($0, ":"); f = substr($0, 1, i - 1); r = substr($0, i + 1); j = index(r, ":"); t = substr(r, j + 1); if (f ~ p || t ~ c) next; print }'
 }
 EXDIRS="node_modules .next .nuxt .svelte-kit dist build out coverage .git vendor venv .venv __pycache__ .claude .turbo .vercel target"
 section() { printf "\n%s== %s ==%s\n" "$B" "$1" "$N"; }
@@ -256,10 +257,12 @@ if [ "$DO_HISTORY" = 1 ] && [ -d .git ] && have git; then
     gitleaks detect --source . --redact --no-banner 2>&1 | tail -6 | sed 's/^/        /'
   else
     echo "        gitleaks não instalado; busca simplificada no histórico:"
-    HP='(sk_live_[0-9A-Za-z]{10,}|sk-proj-[0-9A-Za-z_-]{20,}|sk-ant-[0-9A-Za-z_-]{20,}|AKIA[0-9A-Z]{16}|^[[:space:]"'"'"']*-----BEGIN ([A-Z]+ )?PRIVATE KEY-----|ghp_[0-9A-Za-z]{30,})'
+    HP='(sk_live_[0-9A-Za-z]{10,}|sk-proj-[0-9A-Za-z_-]{20,}|sk-ant-[0-9A-Za-z_-]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN ([A-Z]+ )?PRIVATE KEY-----|ghp_[0-9A-Za-z]{30,})'
     H=""
-    for c in $(git log --all -G "$HP" --format='%h' 2>/dev/null | head -30); do
-      git show "$c" 2>/dev/null | awk 'length($0) <= 400' | grep -qE "^[+-].*$HP|^[+-][[:space:]\"']*-----BEGIN" && H="$H$(git show -s --format='%h %ad' --date=short "$c")
+    # dependências e build versionados por engano só trazem exemplos de documentação
+    set -- . ':(exclude,glob)**/node_modules/**' ':(exclude,glob)**/vendor/**' ':(exclude,glob)**/dist/**'
+    for c in $(git log --all -G "$HP" --format='%h' -- "$@" 2>/dev/null | head -30); do
+      git show "$c" -- "$@" 2>/dev/null | awk 'length($0) <= 400' | grep -E "^[+-].*$HP" | grep -qvE -- '-----BEGIN [A-Z ]*KEY-----/' && H="$H$(git show -s --format='%h %ad' --date=short "$c")
 "
     done
     H=$(printf "%s" "$H" | head -10)
