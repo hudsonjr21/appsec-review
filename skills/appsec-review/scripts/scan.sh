@@ -510,35 +510,70 @@ prepara() {
   awk -v d="$d/" 'index($0, d) == 1 { print substr($0, length(d) + 1) }' "$WORK/pkgs" > "$WORK/man"
   while IFS= read -r f; do mkdir -p "$T/$(dirname "$f")"; cp "$d/$f" "$T/$f"; done < "$WORK/man"
 }
-# resume "pasta" -> lê "gravidade pacote" em $H e mostra
+# resume "pasta" [warn] -> lê "gravidade pacote" em $H e mostra
 resume() {
-  local c a o; sort -u "$H" -o "$H"
+  local c a o
+  # cada pacote conta uma vez, pela falha mais grave
+  awk 'BEGIN { r["critical"] = 4; r["high"] = 3; r["moderate"] = 2; r["low"] = 1 } r[$1] > m[$2] { m[$2] = r[$1]; g[$2] = $1 } END { for (p in g) print g[p], p }' "$H" | sort > "$WORK/unico"
+  cp "$WORK/unico" "$H"
   c=$(grep -c '^critical ' "$H"); a=$(grep -c '^high ' "$H"); o=$(grep -cE '^(moderate|low) ' "$H")
-  if [ $((c+a)) -gt 0 ]; then bad "$1: $c pacote(s) com falha crítica e $a com falha alta (hoje)"; else [ "$o" -gt 0 ] && warn "$1: $o pacote(s) com falha média ou baixa"; fi
+  if [ $((c+a)) -gt 0 ]; then ${2:-bad} "$1: $c pacote(s) com falha crítica e $a com falha alta (hoje)"; else [ "$o" -gt 0 ] && warn "$1: $o pacote(s) com falha média ou baixa"; fi
   [ $((c+a+o)) -eq 0 ] && ok "$1: nenhuma vulnerabilidade conhecida nas dependências"
-  { grep '^critical ' "$H"; grep '^high ' "$H"; } | head -12 | sed -E 's/^critical /crítica: /; s/^high /alta: /' | limpa | sed 's/^/        /'
+  { grep '^critical ' "$H"; grep '^high ' "$H"; grep '^moderate ' "$H"; grep '^low ' "$H"; } | head -12 |
+    sed -E 's/^critical /crítica: /; s/^high /alta: /; s/^moderate /média: /; s/^low /baixa: /' | limpa | sed 's/^/        /'
   return 0
 }
-# lote ROTULO: consulta "nome versão" ($WORK/nv) no serviço que o npm audit usa. Serve para yarn, bun e para quando
-# falta o gerenciador: nada do projeto roda. Versão "segura" fixa no script envelhece; a consulta é sempre de hoje.
-lote() {
-  have curl || { skip "$1 (sem curl)"; return; }
-  grep -E '^(@[A-Za-z0-9._-]+/)?[A-Za-z0-9._-]+ [0-9]+[.][0-9]+[.][0-9]+[0-9A-Za-z.+-]*$' "$WORK/nv" | sort -u |
+# consulta "nome versão" ($WORK/nv) no serviço que o npm audit usa e escreve "gravidade pacote". Serve para yarn, bun e para
+# quando falta o gerenciador: nada do projeto roda. Versão "segura" fixa no script envelhece; a consulta é sempre de hoje.
+# O serviço ignora versão com sufixo (multer 1.4.5-lts.1 volta vazio, com mais de 10 falhas): a versão base vai junto.
+# Devolve 1 sem curl, 2 sem versão fixa, 3 sem resposta.
+consulta() {
+  have curl || return 1
+  grep -E '^(@[A-Za-z0-9._-]+/)?[A-Za-z0-9._-]+ [0-9]+[.][0-9]+[.][0-9]+[0-9A-Za-z.+-]*$' "$WORK/nv" | awk '{ print; if (sub(/-.*/, "", $2)) print $1, $2 }' | sort -u |
     awk '{ v[$1] = v[$1] (v[$1] == "" ? "" : ",") "\"" $2 "\"" } END { printf "{"; for (p in v) { printf "%s\"%s\":[%s]", s, p, v[p]; s = "," } print "}" }' > "$WORK/nv.json"
-  [ "$(cat "$WORK/nv.json")" = "{}" ] && { skip "$1 (nenhuma versão fixa encontrada)"; return; }
+  [ "$(cat "$WORK/nv.json")" = "{}" ] && return 2
   curl -sS -m 40 -X POST -H 'content-type: application/json' --data-binary "@$WORK/nv.json" https://registry.npmjs.org/-/npm/v1/security/advisories/bulk > "$WORK/nv.out" 2>/dev/null </dev/null
-  [ "$(head -c 1 "$WORK/nv.out")" = "{" ] || { skip "$1 (sem resposta do registro npm)"; return; }
+  [ "$(head -c 1 "$WORK/nv.out")" = "{" ] || return 3
   awk '{ gsub(/"[^"]+":[[][{]"id":/, "\n&"); print }' "$WORK/nv.out" | awk '/^"/ { split($0, q, "\""); g = "low"
-    if (/"severity":"critical"/) g = "critical"; else if (/"severity":"high"/) g = "high"; else if (/"severity":"moderate"/) g = "moderate"; print g, q[2] }' > "$H"
-  resume "$1"
+    if (/"severity":"critical"/) g = "critical"; else if (/"severity":"high"/) g = "high"; else if (/"severity":"moderate"/) g = "moderate"; print g, q[2] }'
 }
-# "nome versão" de cada pacote do lockfile
+# lote ROTULO [warn]: consulta e mostra
+lote() {
+  consulta > "$H"
+  case $? in
+    0) resume "$1" "${2:-bad}" ;;
+    1) skip "$1 (sem curl)" ;;
+    2) skip "$1 (nenhuma versão fixa encontrada)" ;;
+    *) skip "$1 (sem resposta do registro npm)" ;;
+  esac
+}
+# sufixos LOCKFILE: junta em $H o que npm audit e pnpm audit deixam passar, as versões com sufixo (-lts, -beta)
+sufixos() {
+  pacotes "$1" | grep -E ' [0-9.]+-' > "$WORK/nv" || return 0
+  if consulta > "$WORK/suf"; then cat "$WORK/suf" >> "$H"; else skip "$1: versões com sufixo (-lts, -beta), que o npm audit não confere"; fi
+}
+# "nome versão" de cada pacote do lockfile (no do npm, só os de produção)
 pacotes() {
   case "$1" in
+    *.json) awk '/^    "[^"]+": [{]/ { split($0, q, "\""); n = q[2]; sub(/^.*node_modules\//, "", n); v = ""; dev = 0; next }
+      /^      "name": / { split($0, q, "\""); n = q[4] } /^      "version": / { split($0, q, "\""); v = q[4] } /^      "dev(Optional)?": true/ { dev = 1 }
+      /^    [}]/ { if (n != "" && v != "" && !dev) print n, v; n = "" }' "$1" ;;
     *yarn.lock) awk '/^[^ #].*:$/ { n = $0; sub(/^"/, "", n); i = index(substr(n, 2), "@"); n = substr(n, 1, i); next } /^  version:? / { v = $2; gsub(/"/, "", v); if (n != "") print n, v; n = "" }' "$1" ;;
     *bun.lock) awk '/^    "[^"]+": [[]"/ { split($0, q, "\""); n = q[4]; i = index(substr(n, 2), "@"); print substr(n, 1, i), substr(n, i + 2) }' "$1" ;;
     *pnpm-lock.yaml) awk '/^packages:/ { d = 1; next } /^[a-z]/ { d = 0 } d && /^  [^ ].*:$/ { n = $1; gsub(/[\047:]/, "", n); sub(/^\//, "", n); sub(/\(.*/, "", n); i = index(substr(n, 2), "@"); if (i) print substr(n, 1, i), substr(n, i + 2) }' "$1" ;;
   esac
+}
+# "nome versão" das dependências de produção de um package.json sem lockfile: a instalada ou, na falta dela, a mínima pedida
+diretas() {
+  local n v i
+  awk '/"dependencies"[ \t]*:[ \t]*[{]/ { d = 1; sub(/.*"dependencies"[ \t]*:[ \t]*[{]/, "") }
+    d { l = $0; f = index(l, "}"); if (f) { l = substr(l, 1, f - 1); d = 0 }
+      n = split(l, q, "\""); for (i = 2; i + 2 <= n; i += 4) { v = q[i + 2]; if (v ~ /[:\/]/) continue
+        sub(/^[^0-9]*/, "", v); sub(/[ |].*/, "", v); if (v ~ /^[0-9]+([.][0-9xX*]+)*$/) { gsub(/[xX*]/, "0", v); while (split(v, z, ".") < 3) v = v ".0" }
+        print q[i], (v == "" ? "-" : v) } }' "$1" | grep -E '^(@[A-Za-z0-9._-]+/)?[A-Za-z0-9._-]+ ' | while read -r n v; do
+    i=$(sed -nE 's/^ *"version": *"([^"]+)".*/\1/p' "$(dirname "$1")/node_modules/$n/package.json" 2>/dev/null </dev/null | head -1)
+    echo "$n ${i:-$v}"
+  done
 }
 
 if [ "$DO_DEPS" = 1 ]; then
@@ -549,7 +584,7 @@ if [ "$DO_DEPS" = 1 ]; then
     d=$(dirname "$l"); have npm || { skip "npm audit em $d (npm não instalado)"; continue; }
     prepara "$l"; (cd "$T" && npm audit --json --omit=dev --package-lock-only --ignore-scripts) > "$T.json" 2>/dev/null </dev/null
     if grep -q '"auditReportVersion"' "$T.json"; then
-      awk '/^    "[^"]+": [{]$/ { split($0, q, "\""); nm = q[2] } /^      "severity": / { split($0, q, "\""); print q[4], nm }' "$T.json" > "$H"; resume "$d"; echo "$d" >> "$WORK/auditado"
+      awk '/^    "[^"]+": [{]$/ { split($0, q, "\""); nm = q[2] } /^      "severity": / { split($0, q, "\""); print q[4], nm }' "$T.json" > "$H"; sufixos "$l"; resume "$d"; echo "$d" >> "$WORK/auditado"
     else skip "npm audit em $d (sem rede ou lockfile inválido)"; fi
   done < "$WORK/locks"
   grep -E '/pnpm-lock\.yaml$' "$WORK/tree" | head -10 > "$WORK/locks"
@@ -557,7 +592,7 @@ if [ "$DO_DEPS" = 1 ]; then
     d=$(dirname "$l"); T="$WORK/dep.$((++DEPN))"; mkdir -p "$T"; cp "$l" "$T/"; echo '{"name":"audit","private":true}' > "$T/package.json"; echo "$d" >> "$WORK/auditado"
     : > "$T.json"; have pnpm && (cd "$T" && pnpm audit --json --prod) > "$T.json" 2>/dev/null </dev/null
     if grep -q '"advisories"' "$T.json"; then
-      awk '/^    "[^"]+": [{]$/ { m = ""; s = "" } /^      "module_name": / { split($0, q, "\""); m = q[4] } /^      "severity": / { split($0, q, "\""); s = q[4] } m != "" && s != "" { print s, m; m = ""; s = "" }' "$T.json" > "$H"; resume "$d"
+      awk '/^    "[^"]+": [{]$/ { m = ""; s = "" } /^      "module_name": / { split($0, q, "\""); m = q[4] } /^      "severity": / { split($0, q, "\""); s = q[4] } m != "" && s != "" { print s, m; m = ""; s = "" }' "$T.json" > "$H"; sufixos "$l"; resume "$d"
     else pacotes "$l" > "$WORK/nv"; lote "$d (produção e desenvolvimento)"; fi
   done < "$WORK/locks"
   grep -E '/(yarn\.lock|bun\.lock)$' "$WORK/tree" | head -10 > "$WORK/locks"
@@ -565,7 +600,7 @@ if [ "$DO_DEPS" = 1 ]; then
     d=$(dirname "$l"); pacotes "$l" > "$WORK/nv"; lote "$d (produção e desenvolvimento)"; echo "$d" >> "$WORK/auditado"
   done < "$WORK/locks"
   tem '/bun\.lockb$' && skip "bun.lockb é binário: rode 'bun audit' no projeto"
-  touch "$WORK/auditado"
+  touch "$WORK/auditado" "$WORK/diretas"
   while IFS= read -r p; do
     d=$(dirname "$p"); u="$d"; achou=""; coberto=""
     while :; do
@@ -573,13 +608,17 @@ if [ "$DO_DEPS" = 1 ]; then
       grep -qxF "$u" "$WORK/auditado" && coberto=1
       [ "$u" = "." ] && break; u=$(dirname "$u")
     done
-    [ -z "$achou" ] && pkg_has "$p" dependencies && warn "$d: sem lockfile (build não reproduzível e sem auditoria completa)"
+    if [ -z "$achou" ] && pkg_has "$p" dependencies; then warn "$d: sem lockfile (build não reproduzível e sem auditoria completa)"; diretas "$p" >> "$WORK/diretas"; fi
     if pkg_has "$p" next && [ -z "$coberto" ]; then   # sem lockfile, ao menos o Next é consultado
       v=$(sed -nE 's/^ *"version": *"([^"]+)".*/\1/p' "$d/node_modules/next/package.json" 2>/dev/null | head -1)
       [ -z "$v" ] && v=$(grep -oE "\"next\"$W:$W\"[^\"]+\"" "$p" | head -1 | sed -E 's/.*"([^"]+)"$/\1/; s/^[^0-9]*//')
       echo "next $v" > "$WORK/nv"; lote "$d: next $v"
     fi
   done < "$WORK/pkgs"
+  if [ -s "$WORK/diretas" ]; then
+    grep -v '^next ' "$WORK/diretas" > "$WORK/nv" && lote "sem lockfile: dependências diretas, na versão instalada ou na mínima pedida" warn
+    skip "dependências indiretas de projeto sem lockfile (gere o lockfile e rode de novo)"
+  fi
   tr '\n' '\0' < "$WORK/pkgs" | xargs -0 grep -nHE "\"(pre|post)?install\"$W:" /dev/null 2>/dev/null | sed 's#^\./##' > "$H"; mostra warn "script que roda sozinho no install: confira o que faz"
   tr '\n' '\0' < "$WORK/pkgs" | xargs -0 grep -nHE "\"$W:$W\"(git[+:]|github:|https?://)[^\"]*\"" /dev/null 2>/dev/null | grep -vE '"(url|homepage|repository|bugs|funding|author|license)"' | sed 's#^\./##' > "$H"; mostra warn "dependência fora do registro npm"
   grep -E '/requirements[^/]*\.txt$' "$WORK/tree" | head -5 > "$WORK/locks"

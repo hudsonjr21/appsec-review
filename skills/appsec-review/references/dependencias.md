@@ -23,6 +23,8 @@ curl -s -X POST -H 'content-type: application/json' -d '{"next":["15.5.0"]}' \
 ```
 Exemplo de por que isso importa (28/12/2026): falhas críticas que permitem executar código no servidor sem login atingem o Next.js até 15.5.27 e até 16.4.0. As versões seguintes (15.5.28 e 16.4.1) fecharam as críticas, mas ainda têm falhas médias; sem nenhum aviso, só a partir de 15.5.29 e 16.4.5. As linhas 12, 13 e 14 não receberam correção.
 
+**Ponto cego do `npm audit`:** ele ignora versões com sufixo. `multer 1.4.5-lts.x`, muito comum em projeto Express, sai como limpa, mas tem mais de 10 falhas altas de negação de serviço (em 28/12/2026, sem nenhum aviso só a partir da 2.5.0). O `scan.sh` consulta também a versão sem o sufixo; à mão, troque `1.4.5-lts.1` por `1.4.5` no comando acima.
+
 **Projeto de terceiros ou recém-baixado:** não rode `npm install`, `npm test`, build nem o gerenciador de pacotes dentro dele antes de ler. `.npmrc` pode mandar suas variáveis de ambiente para outro servidor, `.pnpmfile.cjs` e scripts de `postinstall` executam código. O `scan.sh` audita numa cópia só com os manifestos.
 
 ## 22. Pacotes sem uso e suspeitos

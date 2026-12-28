@@ -13,6 +13,8 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e
 - `scan.sh` entende comando quebrado em várias linhas e ignora comentários (não geram nem escondem achado).
 - Novas checagens: segredo de JWT ou de sessão fixo no código; rota de API, Server Action, rota Express, NestJS e tRPC sem login; SSRF e open redirect por variável; mass assignment com `...body`; SQL em várias linhas e concatenado com qualquer variável; CORS refletido com credenciais; TLS sem validação; senha ou corpo da requisição no log; porta de banco publicada pelo Docker; Supabase sem RLS; regras abertas do Firebase; GitHub Actions; PHP (XSS e inclusão de arquivo); arquivo sensível na pasta pública; certificado, credencial ou banco versionado; JWT `service_role`; mais de 20 formatos novos de chave.
 - Monorepo: cada `package.json` é checado, e workspaces do npm entram na auditoria (antes davam "nenhuma vulnerabilidade").
+- Versão com sufixo (`multer 1.4.5-lts.1`) entra na auditoria: o `npm audit` responde "0 vulnerabilidades" para ela, mesmo com mais de 10 falhas altas.
+- Projeto sem lockfile: as dependências diretas são consultadas (nada é instalado) e as indiretas entram na lista do que não foi verificado.
 - Auditoria de `yarn.lock`, `bun.lock` e de pnpm sem o pnpm instalado, direto no registro do npm. A versão do Next.js é consultada na hora, sem número "seguro" fixo no script.
 - `--all`, `--strict` e a lista final do que não foi verificado.
 - `--site` segue redirecionamento, não acusa mais site SPA que responde 200 para tudo e confere cookie por cookie.

@@ -554,6 +554,10 @@ cat <<'J'
       "module_name": "lodash",
       "severity": "high",
     }
+    "2": {
+      "module_name": "lodash",
+      "severity": "low",
+    }
   }
 }
 J
@@ -579,6 +583,7 @@ E
   grep -qE '^\.(npmrc|pnpmfile\.cjs|yarnrc\.yml)$' "$T/chamadas" && falhou "auditoria rodou com a configuração do projeto" || passou
   grep -q '^npm$' "$T/chamadas" && grep -q '^pnpm$' "$T/chamadas" && passou || falhou "auditoria não rodou"
   grep -q 'crítica: next' "$T/s3" && grep -q 'alta: lodash' "$T/s3" && passou || falhou "resultado da auditoria não apareceu"
+  [ "$(grep -c 'lodash' "$T/s3")" = 1 ] && passou || falhou "pacote com duas falhas contado duas vezes"
   grep -q "$(printf '\033')" "$T/s3" && falhou "sequência de terminal do projeto vazou na saída" || passou
   grep -qE 'possível segredo' "$T/s3" && passou || falhou "chave apagada não foi achada no histórico"
   grep -qF "$K_GH" "$T/s3" && falhou "segredo do histórico impresso inteiro" || passou
@@ -610,6 +615,68 @@ if command -v git >/dev/null 2>&1; then
   mkdir -p "$V/sub" && printf 'const b = 1;\n' > "$V/sub/b.js"
   scan "$V/sub" --no-deps | grep -q 'Histórico do Git' && passou || falhou "subpasta de um repositório ficou sem checagem do Git"
 fi
+
+# ------------------------------------------------------------------ sem lockfile: consulta as diretas, sem instalar nada
+L="$T/semlock"; mkdir -p "$L/node_modules/qs" "$T/bin2"
+cat > "$L/package.json" <<'E'
+{
+  "name": "semlock",
+  "dependencies": { "multer": "^1.4.5-lts.1", "express": "~4.19", "@a/b": "2.x",
+    "meu-git": "git+https://example.com/x.git#v1.2.3", "qs": "latest" },
+  "devDependencies": { "vitest": "1.0.0" }
+}
+E
+printf '{\n  "name": "qs",\n  "version": "6.5.0"\n}\n' > "$L/node_modules/qs/package.json"
+cat > "$T/bin2/curl" <<'E'
+#!/bin/sh
+for a in "$@"; do case "$a" in @*) cat "${a#@}" >> "$PEDIDO" ;; esac; done
+printf '{"multer":[{"id":1,"url":"u","title":"t","severity":"high","vulnerable_versions":"<2.0.0"}]}'
+E
+chmod +x "$T/bin2/curl"; export PEDIDO="$T/pedido"
+PATH="$T/bin2:$PATH" scan "$L" --no-history > "$T/s6"
+for x in '"multer":["1.4.5","1.4.5-lts.1"]' '"express":["4.19.0"]' '"@a/b":["2.0.0"]' '"qs":["6.5.0"]'; do
+  grep -qF -- "$x" "$PEDIDO" && passou || falhou "sem lockfile: não consultou $x"
+done
+grep -qE 'meu-git|vitest' "$PEDIDO" && falhou "sem lockfile: consultou dependência de Git ou de desenvolvimento" || passou
+grep -q '^  !   sem lockfile: dependências diretas.*1 com falha alta' "$T/s6" && grep -q 'alta: multer' "$T/s6" && passou || falhou "sem lockfile: falha do multer não apareceu como aviso"
+grep -q '^    - dependências indiretas' "$T/s6" && passou || falhou "sem lockfile: faltou dizer que as indiretas não foram verificadas"
+
+# npm audit responde "0 vulnerabilidades" para versão com sufixo: a varredura precisa consultar por conta própria
+L="$T/sufixo"; mkdir -p "$L"
+cat > "$T/bin2/npm" <<'E'
+#!/bin/sh
+echo '{'
+echo '  "auditReportVersion": 2,'
+echo '  "vulnerabilities": {}'
+echo '}'
+E
+chmod +x "$T/bin2/npm"
+printf '{ "name": "s", "dependencies": { "multer": "^1.4.5-lts.1" } }\n' > "$L/package.json"
+cat > "$L/package-lock.json" <<'E'
+{
+  "name": "s",
+  "lockfileVersion": 3,
+  "packages": {
+    "": {
+      "name": "s"
+    },
+    "node_modules/multer": {
+      "version": "1.4.5-lts.2",
+      "resolved": "https://registry.npmjs.org/multer/-/multer-1.4.5-lts.2.tgz"
+    },
+    "node_modules/so-dev": {
+      "version": "3.0.0-beta.1",
+      "dev": true
+    },
+    "node_modules/express": {
+      "version": "4.21.2"
+    }
+  }
+}
+E
+: > "$PEDIDO"; PATH="$T/bin2:$PATH" scan "$L" --no-history > "$T/s7"
+[ "$(cat "$PEDIDO")" = '{"multer":["1.4.5","1.4.5-lts.2"]}' ] && passou || falhou "versão com sufixo: pedido errado: $(cat "$PEDIDO")"
+grep -q '^  !!  .*1 com falha alta' "$T/s7" && grep -q 'alta: multer' "$T/s7" && passou || falhou "versão com sufixo que o npm audit ignora não foi acusada"
 
 printf '\n%d passaram, %d falharam\n' "$OK" "$FALHA"
 [ "$FALHA" = 0 ]
