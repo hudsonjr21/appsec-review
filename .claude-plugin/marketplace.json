@@ -1,0 +1,12 @@
+{
+  "name": "appsec-review",
+  "description": "Revisão de segurança de aplicações web e APIs antes do deploy.",
+  "owner": { "name": "appsec-review" },
+  "plugins": [
+    {
+      "name": "appsec-review",
+      "source": "./",
+      "description": "Revisão de segurança: OWASP Top 10, API Top 10 e checklist de 27 itens."
+    }
+  ]
+}

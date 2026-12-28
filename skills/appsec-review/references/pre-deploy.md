@@ -15,7 +15,8 @@ Marque cada linha. Qualquer item Crítico aberto = não subir.
 - [ ] Reset de senha com token aleatório, expiração e uso único (17)
 - [ ] Preço/total calculado no servidor; webhook com assinatura verificada (19)
 - [ ] Upload com limite de tamanho, tipo por magic bytes e nome aleatório (18)
-- [ ] Fetch de URL do usuário protegido contra SSRF (X3)
+- [ ] Fetch de URL do usuário protegido contra SSRF; redirecionamento só para dentro do site (X3)
+- [ ] Recursos com IA: login, limite de custo, saída tratada como entrada de usuário (X9)
 - [ ] Erros retornam mensagem genérica; nada "falha aberto" (20, X5)
 
 ## Configuração
@@ -37,7 +38,7 @@ Marque cada linha. Qualquer item Crítico aberto = não subir.
 
 ## Servidor e borda
 - [ ] HTTPS com redirect e HSTS; Cloudflare em Full (strict), se usar (4)
-- [ ] Banco e Redis inacessíveis de fora; usuário do banco sem superpoderes (3)
+- [ ] Banco e Redis inacessíveis de fora, inclusive portas publicadas pelo Docker; usuário do banco sem superpoderes (3)
 - [ ] `.env`, `.git`, backups e `.map` dão 403/404 no site no ar (23)
 - [ ] SSH só com chave, firewall, fail2ban, atualizações automáticas
 - [ ] App em `127.0.0.1` atrás do proxy, rodando sem root

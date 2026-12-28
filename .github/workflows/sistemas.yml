@@ -1,0 +1,51 @@
+# macOS usa bash 3.2 e grep/sed/awk do BSD; Windows usa o Git Bash. Só roda quando um script muda.
+name: sistemas
+on:
+  push:
+    branches: [main, "claude/**"]
+    paths: ["**.sh", "**.ps1", ".github/workflows/sistemas.yml"]
+  pull_request:
+    paths: ["**.sh", "**.ps1", ".github/workflows/sistemas.yml"]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: sistemas-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  testes:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: testes
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then export TEST_BASH=/bin/bash; fi
+          "${TEST_BASH:-bash}" --version | head -1
+          bash tests/scan.test.sh
+      - name: instalador
+        run: |
+          export HOME="$RUNNER_TEMP/casa"; mkdir -p "$HOME"
+          bash install.sh
+          test -f "$HOME/.claude/skills/appsec-review/SKILL.md"
+          bash install.sh --force
+      - name: instalador do Windows
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          .\install.ps1 -Project "$env:RUNNER_TEMP\proj"
+          .\install.ps1 -Project "$env:RUNNER_TEMP\proj" -Force
+          if (-not (Test-Path "$env:RUNNER_TEMP\proj\.claude\skills\appsec-review\scripts\scan.sh")) { exit 1 }

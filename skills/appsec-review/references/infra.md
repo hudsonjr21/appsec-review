@@ -8,6 +8,7 @@ Revisão só leitura. Entregue o trecho pronto e o comando para testar; quem apl
 | SSH por senha | `sudo sshd -T \| grep -E "passwordauthentication\|permitrootlogin"` | `no` / `no` (ou `prohibit-password`) |
 | Firewall | `sudo ufw status verbose` | default deny incoming; só SSH, 80, 443 |
 | Portas abertas | `sudo ss -tlnp` | banco/Redis/app só em `127.0.0.1` |
+| Portas do Docker | `docker ps --format '{{.Names}} {{.Ports}}'` | nada em `0.0.0.0` além de 80/443: o Docker **ignora o ufw** |
 | Força bruta SSH | `sudo systemctl status fail2ban` | ativo |
 | Atualizações | `apt list --upgradable`; `unattended-upgrades` | instalado e ativo |
 | Usuário do app | `ps -o user= -p <pid>` | não é `root` |
@@ -37,7 +38,8 @@ server {
 }
 
 server {
-  listen 443 ssl http2;
+  listen 443 ssl;
+  http2 on;                 # nginx ≥ 1.25.1; antes disso: listen 443 ssl http2;
   server_name exemplo.com;
   ssl_protocols TLSv1.2 TLSv1.3;
   client_max_body_size 5m;

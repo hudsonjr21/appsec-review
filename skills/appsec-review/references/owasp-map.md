@@ -1,6 +1,6 @@
 # Mapa OWASP → checklist
 
-Fontes oficiais: <https://owasp.org/Top10/2025/> · <https://owasp.org/Top10/2021/> · <https://owasp.org/API-Security/>
+Fontes oficiais: <https://owasp.org/Top10/2025/> · <https://owasp.org/Top10/2021/> · <https://owasp.org/API-Security/> · <https://genai.owasp.org/llm-top-10/>
 Os números entre colchetes são os itens de `checklist.md`.
 
 ## OWASP Top 10 (aplicações web)
@@ -35,4 +35,17 @@ Os números entre colchetes são os itens de `checklist.md`.
 | — | API8 Injection | (no 2023 coberto pelo Top 10 web A05) | [10] |
 | — | API10 Insufficient Logging & Monitoring | (no 2023 coberto pelo Top 10 web A09) | [8] |
 
-Use as duas edições: a de 2019 ainda é cobrada em auditorias e entrevistas, e a de 2023 reflete melhor as APIs atuais.
+## OWASP Top 10 para aplicações com LLM (2025)
+
+| 2025 | Pergunta da revisão | Itens |
+|---|---|---|
+| LLM01 Prompt Injection | Texto de fora consegue dar ordem ao modelo? | [X9] |
+| LLM02 Sensitive Information Disclosure · LLM07 System Prompt Leakage | Há segredo ou dado de outro cliente no prompt? | [2, X9] |
+| LLM03 Supply Chain · LLM04 Data and Model Poisoning | Modelo, plugin e base de conhecimento vêm de fonte confiável? | [22, X4] |
+| LLM05 Improper Output Handling | A resposta vira HTML, SQL ou comando? | [7, 10, X9] |
+| LLM06 Excessive Agency | As ferramentas do modelo checam o dono e pedem confirmação? | [X1, X9] |
+| LLM08 Vector and Embedding Weaknesses | A busca vetorial filtra pelo dono dos documentos? | [X1] |
+| LLM09 Misinformation | Decisão importante depende só da resposta do modelo? | [X9] |
+| LLM10 Unbounded Consumption | Há login, rate limit e teto de custo? | [12, X9] |
+
+Use as duas edições do API Top 10: a de 2019 ainda é cobrada em auditorias e entrevistas, e a de 2023 reflete melhor as APIs atuais.

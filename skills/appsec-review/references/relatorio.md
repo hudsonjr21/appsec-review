@@ -49,7 +49,7 @@ Stack: <ex.: Next.js 15, Prisma, PostgreSQL, nginx, Cloudflare> · Escopo: <repo
 | gitleaks | 0 / não instalado |
 
 ## Fora do escopo / não verificado
-<o que não deu para checar e por quê>
+<o que não deu para checar e por quê; inclua a lista "Não foi verificado" do scan.sh e as pastas que não foram lidas>
 
 ## Próximos passos
 1. Corrigir C1 e C2 (aguardando aprovação)
@@ -60,5 +60,5 @@ Stack: <ex.: Next.js 15, Prisma, PostgreSQL, nginx, Cloudflare> · Escopo: <repo
 - Nunca cole segredo: `sk_l****` em `.env.local:3`.
 - Ordene por gravidade; IDs estáveis (C1, A1, M1, B1) para o usuário responder "corrige C1 e A2".
 - Cada achado com arquivo:linha, evidência, impacto, como provar e correção.
-- Seja honesto sobre o que não foi verificado.
+- Seja honesto sobre o que não foi verificado. "OK" exige evidência (arquivo lido ou teste feito); a varredura sem aviso não é evidência.
 - Depois das correções, mude o status para "corrigido" com a prova (comando e resultado).

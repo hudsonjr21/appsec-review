@@ -1,3 +1,9 @@
 node_modules/
 SECURITY-REPORT.md
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.log
 .DS_Store

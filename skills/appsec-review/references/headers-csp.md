@@ -62,7 +62,7 @@ module.exports = {
   async headers() { return [{ source: "/(.*)", headers: security }]; },
 };
 ```
-CSP com nonce no Next: gere o nonce no `middleware.ts` e passe via header `x-nonce` (siga o guia oficial "Content Security Policy" da documentação do Next.js para a sua versão).
+CSP com nonce no Next: gere o nonce no `middleware.ts` (`proxy.ts` no Next 16) e passe via header `x-nonce` (siga o guia oficial "Content Security Policy" da documentação do Next.js para a sua versão).
 
 **nginx / Apache / Caddy:** ver `infra.md`. Defina cada header em **um** lugar só (app ou servidor web), para não duplicar valores conflitantes.
 

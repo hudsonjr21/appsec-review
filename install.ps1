@@ -1,4 +1,4 @@
-# Instala a skill appsec-review no Windows (só copia arquivos; não instala dependências).
+﻿# Instala a skill appsec-review no Windows (só copia arquivos; não instala dependências).
 # Uso (PowerShell):
 #   .\install.ps1                         # para todos os projetos: %USERPROFILE%\.claude\skills\appsec-review
 #   .\install.ps1 -Project C:\dev\meu-app # só para um projeto

@@ -1,0 +1,8 @@
+{
+  "name": "appsec-review",
+  "version": "1.2.0",
+  "description": "Revisão de segurança de aplicações web e APIs: OWASP Top 10, API Top 10 e checklist de 27 itens, com varredura só leitura e relatório por gravidade.",
+  "author": { "name": "appsec-review" },
+  "license": "MIT",
+  "keywords": ["security", "owasp", "code-review", "api-security"]
+}

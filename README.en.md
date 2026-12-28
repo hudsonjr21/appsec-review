@@ -2,7 +2,7 @@
 
 **A security review of your project, done by your AI coding agent, before every deploy.**
 
-A skill for Claude Code (plus an `AGENTS.md` for Codex, Antigravity, Cursor and Gemini CLI) that reviews web apps and APIs against the **OWASP Top 10 (2021 and 2025)**, the **OWASP API Security Top 10 (2019 and 2023)** and a **27-item pre-launch checklist** built for people shipping AI-assisted ("vibe-coded") apps. The agent maps the project, runs a read-only scan, reviews the code item by item, proves what it found and delivers a severity-ranked report with a fix for each issue. **Nothing changes without your approval.**
+A skill for Claude Code (plus an `AGENTS.md` for Codex, Antigravity, Cursor and Gemini CLI) that reviews web apps and APIs against the **OWASP Top 10 (2021 and 2025)**, the **OWASP API Security Top 10 (2019 and 2023)**, the **OWASP LLM Top 10 (2025)** and a **27-item pre-launch checklist** built for people shipping AI-assisted ("vibe-coded") apps. The agent maps the project, runs a read-only scan, reviews the code item by item, proves what it found and delivers a severity-ranked report with a fix for each issue. **Nothing changes without your approval.**
 
 [Versão em português](README.md)
 
@@ -19,6 +19,8 @@ A skill for Claude Code (plus an `AGENTS.md` for Codex, Antigravity, Cursor and 
 
 Fixed rules: never prints secrets (only `sk_l****`), never commits or deploys, never installs tools without asking, never runs destructive tests against production.
 
+**Safe to point at third-party code.** The scan executes nothing from the project: the dependency audit runs on a copy holding only the manifests (without the project's `.npmrc` or `.pnpmfile.cjs`), Git runs without the commands the project's `.git/config` could trigger, and text written to give orders to the agent is reported as a finding, not followed.
+
 ## Coverage
 
 | Area | Items |
@@ -30,15 +32,21 @@ Fixed rules: never prints secrets (only `sk_l****`), never commits or deploys, n
 | Browser & edge | CORS, security headers and CSP, rate limiting |
 | Dependencies | audit, unused packages, supply chain, CI, Docker |
 | Monitoring | logging, alerting, fail-open errors, API inventory |
+| AI features | prompt injection, over-privileged model tools, unhandled output, unbounded cost |
 | Server | VPS, pm2/systemd, nginx, Apache, Caddy, Cloudflare, PaaS |
 
 Code examples in **Node.js, Next.js and Express**, with notes for **Python (Django, Flask, FastAPI), PHP (Laravel), Go, Java (Spring), Ruby on Rails, Supabase and Firebase**.
 
 ## Install
 
-Optional tools that make the scan more thorough: `ripgrep`, `gitleaks`, `semgrep`.
+The scan needs only what the system already has (`bash`, `grep`, `awk`, `sed`). Optional: `gitleaks`, for a complete search of the Git history.
 
-### Claude Code, all projects (recommended)
+### Claude Code, as a plugin (recommended)
+```
+/plugin install appsec-review --marketplace <owner>/appsec-review
+```
+
+### Claude Code, copying the folder, all projects
 ```bash
 git clone <this-repo-url> appsec-review && cd appsec-review
 bash install.sh                                              # macOS / Linux
@@ -79,19 +87,20 @@ Paste `AGENTS.md` as your first message, then the files you want reviewed. Run `
 ```bash
 bash ~/.claude/skills/appsec-review/scripts/scan.sh . --site https://my-site.com
 ```
-On Windows use **Git Bash** or WSL. Works on macOS (bash 3.2) and Linux. Flags: `--no-history`, `--no-deps`.
+On Windows use **Git Bash** or WSL. Works on macOS (bash 3.2) and Linux. Flags: `--all` (list every match), `--strict` (exit 1 on strong alerts, for CI), `--no-history`, `--no-deps`. It ends by listing what it could **not** check. It uses the network only to look up vulnerabilities by package name and version, and for `--site`.
 
 ### Authorization test
 ```bash
 BASE=https://staging.my-site.com TOKEN_A="Bearer ..." TOKEN_B="Bearer ..." \
   bash ~/.claude/skills/appsec-review/scripts/authz-test.sh /api/orders/123 admin:/api/admin/users
 ```
-GET only by default; `--write` also tests PUT and DELETE (staging only).
+GET only by default; `--write` also tests PUT and DELETE (staging only). Exits 1 on a failure and 3 when the test proved nothing (an expired token, for example).
 
 ## Try it on the vulnerable app
 `examples/vulnerable-app` is an Express app with **27 planted vulnerabilities** and a table of what each tool should find.
 ```bash
 cd examples/vulnerable-app && npm install && npm start
+# in another terminal, same folder:
 bash ../../skills/appsec-review/scripts/scan.sh . --site http://localhost:3000
 ```
 ⚠️ Never deploy it.
