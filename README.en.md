@@ -43,12 +43,12 @@ The scan needs only what the system already has (`bash`, `grep`, `awk`, `sed`). 
 
 ### Claude Code, as a plugin (recommended)
 ```
-/plugin install appsec-review --marketplace <owner>/appsec-review
+/plugin install appsec-review --marketplace hudsonjr21/appsec-review
 ```
 
 ### Claude Code, copying the folder, all projects
 ```bash
-git clone <this-repo-url> appsec-review && cd appsec-review
+git clone https://github.com/hudsonjr21/appsec-review && cd appsec-review
 bash install.sh                                              # macOS / Linux
 powershell -ExecutionPolicy Bypass -File .\install.ps1      # Windows
 ```

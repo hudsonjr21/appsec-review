@@ -56,7 +56,7 @@ Requisitos: o agente que você usa. A varredura só precisa do que já vem no si
 
 ### Claude Code: como plugin (recomendado)
 ```
-/plugin install appsec-review --marketplace <dono>/appsec-review
+/plugin install appsec-review --marketplace hudsonjr21/appsec-review
 ```
 Atualiza com `/plugin marketplace update appsec-review`.
 
@@ -64,14 +64,14 @@ Atualiza com `/plugin marketplace update appsec-review`.
 
 **macOS / Linux**
 ```bash
-git clone <URL-deste-repositório> appsec-review
+git clone https://github.com/hudsonjr21/appsec-review
 cd appsec-review
 bash install.sh
 ```
 
 **Windows (PowerShell)**
 ```powershell
-git clone <URL-deste-repositório> appsec-review
+git clone https://github.com/hudsonjr21/appsec-review
 cd appsec-review
 powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
