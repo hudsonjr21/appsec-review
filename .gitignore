@@ -7,3 +7,4 @@ SECURITY-REPORT.md
 *.key
 *.log
 .DS_Store
+*.zip

@@ -54,6 +54,13 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1      # Windows
 ```
 This copies `skills/appsec-review` to `~/.claude/skills/appsec-review`. To update: `git pull` and run again with `--force` (`-Force` on Windows). Or copy the folder by hand.
 
+### Claude Code in the cloud and Claude.ai
+Your computer's `~/.claude/skills` folder is not available in the cloud. Upload the skill to your account instead:
+```bash
+git archive --format=zip -o appsec-review.zip HEAD:skills appsec-review
+```
+Then, at <https://claude.ai/plugins> → **Add** → **Upload plugin**, choose the ZIP. It then loads by itself in cloud sessions.
+
 ### Claude Code, one project
 ```bash
 bash install.sh --project /path/to/project
@@ -67,7 +74,7 @@ bash install.sh --agents /path/to/project
 ```
 Copies `AGENTS.md` to the project root (as `AGENTS.appsec.md` if one already exists) and the references and scripts to `.appsec-review/`.
 
-### ChatGPT, Claude.ai and other chats
+### ChatGPT and other chats
 Paste `AGENTS.md` as your first message, then the files you want reviewed. Run `scan.sh` yourself and paste the output.
 
 ## Usage

@@ -80,6 +80,13 @@ Isso copia `skills/appsec-review` para `~/.claude/skills/appsec-review` (no Wind
 
 **Manual:** copie a pasta `skills/appsec-review` para o local acima.
 
+### Claude Code na nuvem e Claude.ai
+A pasta `~/.claude/skills` do seu computador não vai para a nuvem. Envie a skill para a sua conta:
+```bash
+git archive --format=zip -o appsec-review.zip HEAD:skills appsec-review
+```
+Depois, em <https://claude.ai/plugins> → **Add** → **Upload plugin**, escolha o ZIP. Ela passa a carregar sozinha nas sessões na nuvem.
+
 ### Claude Code: só um projeto
 ```bash
 bash install.sh --project /caminho/do/projeto          # macOS / Linux
@@ -96,7 +103,7 @@ bash install.sh --agents /caminho/do/projeto           # macOS / Linux
 ```
 Copia o `AGENTS.md` para a raiz do projeto (se já houver um, cria `AGENTS.appsec.md` para você juntar) e as referências e scripts para `.appsec-review/`.
 
-### ChatGPT, Claude.ai e outros chats
+### ChatGPT e outros chats
 Cole o conteúdo de `AGENTS.md` como primeira mensagem e depois os arquivos que quer revisar. Sem acesso ao projeto, o agente não roda a varredura: rode `scan.sh` você mesmo e cole a saída.
 
 ## Como usar
